@@ -292,12 +292,6 @@
             </select>
           </div>
           <div class="mon-filter-item">
-            <label class="form-label fs-12 mb-1">Unit</label>
-            <select class="form-select" id="reg-unit" onchange="applyFilter()">
-              <option value="">All</option><option>CCS</option><option>CILS</option><option>CETE</option><option>CNAS</option><option>CAMS</option><option>CIRL</option>
-            </select>
-          </div>
-          <div class="mon-filter-item">
             <label class="form-label fs-12 mb-1">Yr Signed</label>
             <select class="form-select" id="reg-yr-signed" onchange="applyFilter()">
               <option value="">All</option><option>2019</option><option>2020</option><option>2021</option><option>2022</option><option>2023</option><option>2024</option><option>2025</option><option>2026</option>
@@ -498,10 +492,10 @@
             <div id="ocr-progress-wrap" class="mt-3" style="display:none">
               <div class="d-flex justify-content-between fs-12 text-muted mb-1">
                 <span id="ocr-stage-text">Uploading…</span>
-                <span id="ocr-percent-text">0%</span>
               </div>
-              <div class="progress" style="height:6px">
-                <div class="progress-bar progress-bar-striped progress-bar-animated bg-primary" id="ocr-progress-bar" style="width:0%"></div>
+              <!-- The percentage sits inside the filled part of the bar, so the number is always where the loading is. -->
+              <div class="progress" style="height:18px">
+                <div class="progress-bar progress-bar-striped progress-bar-animated bg-primary" id="ocr-progress-bar" style="width:0%;min-width:2.6rem"><span id="ocr-percent-text" class="fw-semibold" style="font-size:.7rem">0%</span></div>
               </div>
             </div>
 
@@ -1147,7 +1141,7 @@
 <script src="/velzon/assets/js/shared/status-colors.js?v=20261124c"></script>
 <!-- gridjs init — same script the standalone Registry page used; Monitoring
      is now this page's only home, see docs/SYSTEM_AUDIT_2026-07-16.md -->
-<script src="/velzon/assets/js/pages/registry-gridjs.init.js?v=20261127d"></script>
+<script src="/velzon/assets/js/pages/registry-gridjs.init.js?v=20261130b"></script>
 <!-- App js -->
 <script src="/velzon/assets/js/app.js"></script>
 <script src="/js/ciprms-uploader.js"></script>

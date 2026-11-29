@@ -1073,8 +1073,8 @@
                 <button type="button" class="btn btn-primary text-nowrap" onclick="priStartOcrExtraction()"><i class="ri-magic-line me-1"></i>Extract & Attach</button>
               </div>
               <div id="pri-ocr-progress-wrap" class="mt-3" style="display:none">
-                <div class="d-flex justify-content-between fs-12 text-muted mb-1"><span id="pri-ocr-stage-text">Uploading…</span><span id="pri-ocr-percent-text">0%</span></div>
-                <div class="progress" style="height:6px"><div class="progress-bar progress-bar-striped progress-bar-animated bg-primary" id="pri-ocr-progress-bar" style="width:0%"></div></div>
+                <div class="d-flex justify-content-between fs-12 text-muted mb-1"><span id="pri-ocr-stage-text">Uploading…</span></div>
+                <!-- The percentage sits inside the filled part of the bar, so the number is always where the loading is. --><div class="progress" style="height:18px"><div class="progress-bar progress-bar-striped progress-bar-animated bg-primary" id="pri-ocr-progress-bar" style="width:0%;min-width:2.6rem"><span id="pri-ocr-percent-text" class="fw-semibold" style="font-size:.7rem">0%</span></div></div>
               </div>
               <div id="pri-ocr-result-box" class="mt-3" style="display:none">
                 <span class="badge bg-success-subtle text-success"><i class="ri-checkbox-circle-line me-1"></i>Document attached — form auto-filled below</span>
@@ -1781,7 +1781,7 @@
       document.getElementById('pri-ocr-error-box').style.display = 'none';
       document.getElementById('pri-ocr-result-box').style.display = 'none';
       document.getElementById('pri-ocr-progress-wrap').style.display = '';
-      document.getElementById('pri-ocr-progress-bar').style.width = '0%';
+      priSetProgress(0, 'Uploading…');
 
       const formData = new FormData();
       formData.append('document', file);
@@ -1789,24 +1789,41 @@
       xhr.open('POST', '/api/ocr/extract');
       xhr.upload.addEventListener('progress', e => {
         if (!e.lengthComputable) return;
-        const pct = Math.round((e.loaded / e.total) * 100);
-        document.getElementById('pri-ocr-progress-bar').style.width = pct + '%';
+        priSetProgress(Math.round((e.loaded / e.total) * 100), 'Uploading…');
       });
       xhr.onload = () => {
         let data;
         try { data = JSON.parse(xhr.responseText); } catch (e) { data = null; }
         if (xhr.status !== 202 || !data || !data.success) { priOcrFail((data && data.error) || 'Failed to start OCR.'); return; }
-        document.getElementById('pri-ocr-stage-text').textContent = 'OCR Processing…';
+        priSetProgress(0, 'Reading the document…');
         priPollOcrStatus(data.jobId);
       };
       xhr.onerror = () => { priOcrFail('Network error while uploading.'); };
       xhr.send(formData);
     }
 
+    // Bar AND percentage label together (2026-11-30: the label stayed at "0%" while the bar moved).
+    function priSetProgress(pct, label) {
+      const p = Math.max(0, Math.min(100, Math.round(pct || 0)));
+      document.getElementById('pri-ocr-progress-bar').style.width = p + '%';
+      document.getElementById('pri-ocr-percent-text').textContent = p + '%';
+      if (label) document.getElementById('pri-ocr-stage-text').textContent = label;
+    }
+    // Server job stage → plain words (ocrService stages).
+    function ocrStageLabel(stage) {
+      stage = String(stage || '');
+      if (stage === 'ai-reading-document') return 'Reading with AI (Gemini)…';
+      if (stage === 'ai-fallback-ocr' || stage.indexOf('ocr-') === 0 || stage === 'rendering-pdf-pages' || stage.indexOf('preprocessing') === 0) return 'Reading text (OCR)…';
+      if (stage === 'combining-photos') return 'Combining photos…';
+      if (stage === 'extracting-fields' || stage === 'extracting-text-layer' || stage === 'extracting-docx-text') return 'Finding the details…';
+      if (stage === 'done') return 'Done';
+      return 'Reading the document…';
+    }
+
     function priPollOcrStatus(jobId) {
       fetch('/api/ocr/status/' + jobId).then(r => r.json()).then(data => {
         if (!data.success) { priOcrFail(data.error || 'Job not found.'); return; }
-        document.getElementById('pri-ocr-progress-bar').style.width = (data.progress || 0) + '%';
+        priSetProgress(data.progress || 0, ocrStageLabel(data.stage));
         if (data.status === 'error') { priOcrFail(data.error || 'OCR failed.'); return; }
         if (data.status === 'done') { priOcrSucceed(jobId, data.result); return; }
         setTimeout(() => priPollOcrStatus(jobId), 700);

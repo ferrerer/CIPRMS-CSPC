@@ -3021,6 +3021,35 @@ function withDrCanonicalStatus(requests) {
   return requests.map(r => ({ ...r, canonicalStatus: canonicalDrStatus(r.status) }));
 }
 
+// A document picked from the Document Library ("Browse Document Library") is shown on the draft timeline under
+// its LIBRARY name (title), not the file name it was first uploaded with (2026-11-30: a linked file showed as
+// "sample 2" — its original upload name — instead of the name it has in the library). The original extension is
+// kept so downloads still open with the right program.
+function libraryDocDisplayName(doc) {
+  if (!doc) return null;
+  const title = String(doc.title || '').trim();
+  const ext = path.extname(doc.originalFilename || doc.fileLink || '').toLowerCase();
+  if (!title) return doc.originalFilename || null;
+  return ext && !title.toLowerCase().endsWith(ext) ? title + ext : title;
+}
+// Applies the library name to every linked entry of the given document requests — also fixes links saved
+// before this change (they stored the original file name), and follows any later rename in the library.
+async function withLinkedDocNames(db, requests) {
+  const ids = new Set();
+  requests.forEach(r => (r.supportingDocuments || []).forEach(d => { if (d && d.linked && d.documentId != null) ids.add(d.documentId); }));
+  if (!ids.size) return requests;
+  const docs = await db.collection('documents')
+    .find({ id: { $in: [...ids] } }, { projection: { id: 1, title: 1, originalFilename: 1, fileLink: 1 } }).toArray();
+  const byId = new Map(docs.map(d => [d.id, d]));
+  return requests.map(r => ({
+    ...r,
+    supportingDocuments: (r.supportingDocuments || []).map(d => {
+      if (!d || !d.linked || !byId.has(d.documentId)) return d;
+      return { ...d, originalFilename: libraryDocDisplayName(byId.get(d.documentId)) || d.originalFilename };
+    })
+  }));
+}
+
 app.post('/api/document-requests', requireRequester, announce('documentRequest'), async (req, res) => {
   const { institution, notes, contactNumber, documentForm } = req.body;
   // Accept the new documentTypes array; fall back to the legacy singular
@@ -3115,7 +3144,7 @@ app.get('/api/document-requests/mine', requireRequester, async (req, res) => {
       .find({ requestedByEmail: email })
       .sort({ id: -1 })
       .toArray();
-    res.json(withDrCanonicalStatus(requests));
+    res.json(withDrCanonicalStatus(await withLinkedDocNames(db, requests)));
   } catch (err) {
     console.error('❌ Document requests list error:', err);
     res.status(500).json({ error: 'Unable to load your document requests right now. Please try again.' });
@@ -3160,7 +3189,7 @@ app.get('/api/document-requests', requireStaffAccess, async (req, res) => {
     const email = req.session.user ? req.session.user.email : '';
     const filter = req.session.user && REQUEST_REVIEWER_ROLES.includes(req.session.user.role) ? {} : { requestedByEmail: email };
     const requests = await db.collection('documentrequests').find(filter).sort({ id: -1 }).toArray();
-    res.json(withDrCanonicalStatus(requests));
+    res.json(withDrCanonicalStatus(await withLinkedDocNames(db, requests)));
   } catch (err) {
     console.error('❌ Document requests list error:', err);
     res.status(500).json({ error: 'Unable to load document requests right now. Please try again.' });
@@ -3440,7 +3469,7 @@ app.post('/api/document-requests/:id/documents', requireAuth, announce('document
         linkedDocs.forEach((doc) => {
           newRecords.push({
             documentId: doc.id, fileLink: doc.fileLink,
-            originalFilename: doc.originalFilename || doc.title || null,
+            originalFilename: libraryDocDisplayName(doc),
             uploadedAt: now, uploadedBy: actor.name,
             uploadedByEmail: actor.email, uploaderRole: actor.role,
             note, fileType: EXT_MIME_TYPES[path.extname(doc.fileLink || '').toLowerCase()] || null, fileSize: null, linked: true
@@ -3520,7 +3549,8 @@ app.post('/api/document-requests/:id/documents', requireAuth, announce('document
         uploadFileHash = gate.fileHash;
       }
       const { documentId, fileLink, updated } = await finishUpload(uploadFileHash ? { fileHash: uploadFileHash } : {});
-      res.json({ success: true, documentId, fileLink, linkedCount: linkedDocs.length, request: updated });
+      const [namedRequest] = updated ? await withLinkedDocNames(db, [updated]) : [updated];
+      res.json({ success: true, documentId, fileLink, linkedCount: linkedDocs.length, request: namedRequest });
     } catch (e) {
       console.error('❌ Document request draft upload error:', e);
       res.status(500).json({ error: 'Unable to save the uploaded document right now. Please try again.' });

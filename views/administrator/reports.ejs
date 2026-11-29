@@ -380,13 +380,15 @@
                                                 <span class="badge bg-primary-subtle text-primary fs-12"><i class="ri-shield-line me-1"></i>Advanced Analytics</span>
                                             </div>
                                             <div class="card-body pt-0">
-                                                <h6 class="text-uppercase fs-11 fw-semibold text-muted mb-2 mt-1">Report Configuration</h6>
+                                                <!-- Compact layout (2026-11-30): Report Title / Report Type share the first row with Category and Status;
+                                                     Agreement Type, Country, College / Unit and Group By fill the second row — four equal boxes per row. -->
+                                                <h6 class="text-uppercase fs-11 fw-semibold text-muted mb-2 mt-1">Report Configuration &amp; Filters</h6>
                                                 <div class="row g-3 mb-3">
-                                                    <div class="col-xl-6 col-md-6">
+                                                    <div class="col-xl-3 col-md-6">
                                                         <label class="form-label fw-semibold">Report Title</label>
                                                         <input type="text" class="form-control" id="cr-title">
                                                     </div>
-                                                    <div class="col-xl-6 col-md-6">
+                                                    <div class="col-xl-3 col-md-6">
                                                         <label class="form-label fw-semibold">Report Type</label>
                                                         <select class="form-select" id="cr-type" onchange="onReportTypeChange()">
                                                             <option value="Summary">Summary</option>
@@ -403,26 +405,6 @@
                                                             <option value="Audit" style="display:none;">Audit</option>
                                                         </select>
                                                     </div>
-                                                </div>
-
-                                                <h6 class="text-uppercase fs-11 fw-semibold text-muted mb-2">Partnership Filters</h6>
-                                                <div class="row g-3 mb-3">
-                                                    <div class="col-xl-3 col-md-6">
-                                                        <label class="form-label fw-semibold">Category</label>
-                                                        <select class="form-select" id="cr-cat">
-                                                            <option value="">All</option>
-                                                            <option>International</option>
-                                                            <option>Local</option>
-                                                        </select>
-                                                    </div>
-                                                    <div class="col-xl-3 col-md-6">
-                                                        <label class="form-label fw-semibold">Agreement Type</label>
-                                                        <select class="form-select" id="cr-agtype">
-                                                            <option value="">All</option>
-                                                            <option>MOA</option>
-                                                            <option>MOU</option>
-                                                        </select>
-                                                    </div>
                                                     <div class="col-xl-3 col-md-6" id="cr-status-col">
                                                         <label class="form-label fw-semibold" for="cr-status">Status</label>
                                                         <select class="form-select" id="cr-status">
@@ -433,6 +415,24 @@
                                                             <option>Inactive</option>
                                                         </select>
                                                         <div class="form-text" id="cr-status-hint" style="display:none;">Controlled by the selected Report Type.</div>
+                                                    </div>
+                                                    <div class="col-xl-3 col-md-6">
+                                                        <label class="form-label fw-semibold">Category</label>
+                                                        <select class="form-select" id="cr-cat">
+                                                            <option value="">All</option>
+                                                            <option>International</option>
+                                                            <option>Local</option>
+                                                        </select>
+                                                    </div>
+                                                </div>
+                                                <div class="row g-3 mb-3">
+                                                    <div class="col-xl-3 col-md-6">
+                                                        <label class="form-label fw-semibold">Agreement Type</label>
+                                                        <select class="form-select" id="cr-agtype">
+                                                            <option value="">All</option>
+                                                            <option>MOA</option>
+                                                            <option>MOU</option>
+                                                        </select>
                                                     </div>
                                                     <div class="col-xl-3 col-md-6">
                                                         <label class="form-label fw-semibold">Country</label>

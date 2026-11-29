@@ -1020,7 +1020,7 @@
         return folders.filter(f => (f.parentFolderId || null) === parentId).map(f => {
             const indent = depth * 16;
             const row = `
-          <a href="#" class="list-group-item list-group-item-action ${currentFolder === f.id ? 'active' : ''}" style="padding-left:${12 + indent}px;" onclick="filterFolder(${f.id});return false;">
+          <a href="#" class="list-group-item list-group-item-action ${currentFolder === f.id ? 'active' : ''}" style="padding-left:calc(1.25rem + ${indent}px);" onclick="filterFolder(${f.id});return false;">
             <i class="ri-folder-2-fill text-info folder-icon"></i>
             <span class="flex-grow-1 text-truncate">${escHtml(f.name)}</span>
             <span class="me-1">${folderSyncBadge(f)}</span>

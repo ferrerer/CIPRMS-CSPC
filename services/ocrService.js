@@ -364,8 +364,15 @@ async function runJob(jobId, filePath, mimetype, meta = {}, sourceImages = null)
     let aiModel = null;
     if (aiExtraction.isEnabled()) {
       updateJob(jobId, { progress: 20, stage: 'ai-reading-document' });
+      // Gemini answers in one go (no progress of its own) — ease the bar from 20% toward 90% while waiting
+      // (most documents take 3-8s) so the progress indicator never looks stuck.
+      let aiProgress = 20;
+      const aiTicker = setInterval(() => {
+        aiProgress = Math.min(90, aiProgress + Math.max(1, Math.round((90 - aiProgress) / 8)));
+        updateJob(jobId, { progress: aiProgress });
+      }, 500);
       try {
-        const ai = await aiExtraction.extractDocument(filePath, mimetype, sourceImages);
+        const ai = await aiExtraction.extractDocument(filePath, mimetype, sourceImages).finally(() => clearInterval(aiTicker));
         ocrResult = { text: ai.text, confidence: aiExtraction.AI_FIELD_CONFIDENCE, method: 'gemini-ai', pages: sourceImages ? sourceImages.length : null, imageQuality: null };
         aiData = ai.ai;
         aiModel = ai.model;

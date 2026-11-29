@@ -826,19 +826,14 @@ function renderDssAlerts() {
 function applyFilter() {
   var q   = (document.getElementById('reg-search')||{value:''}).value.toLowerCase();
   var typ = document.getElementById('reg-type').value;
-  // Category and Region filters were removed from Monitoring (2026-11-27).
+  // Category and Region filters were removed from Monitoring (2026-11-27), Unit on 2026-11-30.
   var st  = document.getElementById('reg-status').value;
-  var unt = document.getElementById('reg-unit').value;
   var yrs = document.getElementById('reg-yr-signed').value;
   var yre = document.getElementById('reg-yr-exp').value;
   filtered = partnerships.filter(function(p) {
     return (!q   || p.inst.toLowerCase().includes(q) || p.country.toLowerCase().includes(q))
         && (!typ || p.type === typ)
         && (!st  || p.status === st)
-        // unit is an array on records created via the multi-unit combobox
-        // (legacy records still hold a single string) — the filter matches
-        // if the chosen unit is any one of the partnership's units.
-        && (!unt || (Array.isArray(p.unit) ? p.unit.indexOf(unt) !== -1 : p.unit === unt))
         && (!yrs || p.startYear == yrs)
         && (!yre || p.endYear == yre);
   });
@@ -847,7 +842,7 @@ function applyFilter() {
 }
 
 function clearFilters() {
-  ['reg-search','reg-type','reg-status','reg-unit','reg-yr-signed','reg-yr-exp'].forEach(function(id) {
+  ['reg-search','reg-type','reg-status','reg-yr-signed','reg-yr-exp'].forEach(function(id) {
     var el = document.getElementById(id); if (el) el.value = '';
   });
   applyFilter();
@@ -864,7 +859,6 @@ function monitoringGenerateReport() {
   var params = new URLSearchParams({ reportType: 'Detailed' });
   var agtype = (document.getElementById('reg-type') || {}).value;
   var status = (document.getElementById('reg-status') || {}).value;
-  var unit = (document.getElementById('reg-unit') || {}).value;
   // Yr Signed / Yr Expiry filters carry over too (2026-11-27).
   var yrSigned = (document.getElementById('reg-yr-signed') || {}).value;
   var yrExpiry = (document.getElementById('reg-yr-exp') || {}).value;
@@ -872,7 +866,6 @@ function monitoringGenerateReport() {
   if (yrSigned) params.set('yearSigned', yrSigned);
   if (yrExpiry) params.set('yearExpiry', yrExpiry);
   if (status) params.set('status', status);
-  if (unit) params.set('unit', unit);
 
   _monReportParams = new URLSearchParams(params);   // kept for Export PDF / Export Excel in the preview
   var modalEl = document.getElementById('monReportPreviewModal');
@@ -1546,11 +1539,24 @@ function startOcrExtraction() {
       ocrFail((data && data.error) || 'Failed to start OCR processing.');
       return;
     }
-    document.getElementById('ocr-stage-text').textContent = 'OCR Processing\u2026';
+    document.getElementById('ocr-stage-text').textContent = 'Reading the document\u2026';
+    document.getElementById('ocr-progress-bar').style.width = '0%';
+    document.getElementById('ocr-percent-text').textContent = '0%';
     pollOcrStatus(data.jobId);
   };
   xhr.onerror = function () { ocrFail('Network error while uploading the document.'); };
   xhr.send(formData);
+}
+
+// Server job stage → plain words (2026-11-30; was e.g. "OCR Processing… (ai-reading-document)").
+function ocrStageLabel(stage) {
+  stage = String(stage || '');
+  if (stage === 'ai-reading-document') return 'Reading with AI (Gemini)…';
+  if (stage === 'ai-fallback-ocr' || stage.indexOf('ocr-') === 0 || stage === 'rendering-pdf-pages' || stage.indexOf('preprocessing') === 0) return 'Reading text (OCR)…';
+  if (stage === 'combining-photos') return 'Combining photos…';
+  if (stage === 'extracting-fields' || stage === 'extracting-text-layer' || stage === 'extracting-docx-text') return 'Finding the details…';
+  if (stage === 'done') return 'Done';
+  return 'Reading the document…';
 }
 
 function pollOcrStatus(jobId) {
@@ -1562,7 +1568,7 @@ function pollOcrStatus(jobId) {
       var pct = data.progress || 0;
       document.getElementById('ocr-progress-bar').style.width = pct + '%';
       document.getElementById('ocr-percent-text').textContent = pct + '%';
-      document.getElementById('ocr-stage-text').textContent = 'OCR Processing\u2026 (' + (data.stage || '') + ')';
+      document.getElementById('ocr-stage-text').textContent = ocrStageLabel(data.stage);
 
       if (data.status === 'error') { ocrFail(data.error || 'OCR processing failed.'); return; }
       if (data.status === 'done') { ocrJobId = jobId; ocrSucceed(data.result); return; }
