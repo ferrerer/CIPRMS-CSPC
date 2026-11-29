@@ -285,22 +285,10 @@
               <option value="">All Types</option><option>MOA</option><option>MOU</option><option>Other</option>
             </select>
           </div>
-          <div class="mon-filter-item mon-filter-wide">
-            <label class="form-label fs-12 mb-1">Category</label>
-            <select class="form-select" id="reg-cat" onchange="applyFilter()">
-              <option value="">All</option><option>International</option><option>Local</option>
-            </select>
-          </div>
           <div class="mon-filter-item">
             <label class="form-label fs-12 mb-1">Status</label>
             <select class="form-select" id="reg-status" onchange="applyFilter()">
               <option value="">All</option><option>Active</option><option>Expiring Soon</option><option>Expired</option>
-            </select>
-          </div>
-          <div class="mon-filter-item">
-            <label class="form-label fs-12 mb-1">Region</label>
-            <select class="form-select" id="reg-region" onchange="applyFilter()">
-              <option value="">All</option><option>Asia</option><option>Africa</option><option>North America</option><option>South America</option><option>Antarctica</option><option>Europe</option><option>Oceania</option>
             </select>
           </div>
           <div class="mon-filter-item">
@@ -519,7 +507,7 @@
 
             <div id="ocr-result-box" class="mt-3" style="display:none">
               <div class="d-flex flex-wrap gap-2 mb-2">
-                <span class="badge bg-success-subtle text-success" id="ocr-confidence-badge">Confidence: —</span>
+                <span class="badge bg-success-subtle text-success" id="ocr-confidence-badge">—</span>
                 <span class="badge bg-info-subtle text-info" id="ocr-doctype-badge">Document type: —</span>
               </div>
 
@@ -576,7 +564,7 @@
               <div class="row">
                 <div class="col-lg-12 mb-3">
                   <label class="form-label" for="f-inst">Institution Name <span class="text-danger">*</span>
-                    <span class="badge bg-info-subtle text-info ms-2"><i class="ri-global-line me-1"></i>Worldwide DB</span>
+
                   </label>
                   <div class="input-group">
                     <span class="input-group-text"><i class="ri-building-line"></i></span>
@@ -829,7 +817,7 @@
         <div class="row">
           <div class="col-lg-12 mb-3">
             <label class="form-label" for="e-inst">Institution Name <span class="text-danger">*</span>
-              <span class="badge bg-info-subtle text-info ms-2"><i class="ri-global-line me-1"></i>Worldwide DB</span>
+
             </label>
             <div class="input-group">
               <span class="input-group-text"><i class="ri-building-line"></i></span>
@@ -1116,7 +1104,7 @@
 <!-- gridjs js -->
 <script src="/velzon/assets/libs/gridjs/gridjs.umd.js"></script>
 <!-- Intelligent Document Processing (IDP) OCR result renderer, shared with the Requests pages -->
-<script src="/velzon/assets/js/pages/idp-ocr-widget.js"></script>
+<script src="/velzon/assets/js/pages/idp-ocr-widget.js?v=20261127a"></script>
 <!-- Registry mutation controls (Add/Edit/Approve/Renew/Delete) are Administrator
      and Staff — POST/PATCH/DELETE /api/partnerships already enforce this
      server-side; this flag (read by registry-gridjs.init.js) hides those row
@@ -1159,7 +1147,7 @@
 <script src="/velzon/assets/js/shared/status-colors.js?v=20261124c"></script>
 <!-- gridjs init — same script the standalone Registry page used; Monitoring
      is now this page's only home, see docs/SYSTEM_AUDIT_2026-07-16.md -->
-<script src="/velzon/assets/js/pages/registry-gridjs.init.js?v=20261124f"></script>
+<script src="/velzon/assets/js/pages/registry-gridjs.init.js?v=20261127d"></script>
 <!-- App js -->
 <script src="/velzon/assets/js/app.js"></script>
 <script src="/js/ciprms-uploader.js"></script>

@@ -33,9 +33,10 @@ describe('Institution search — markup/CSS (visual consistency, no overflow)', 
     expect(countryRule).toMatch(/box-shadow: 0 10px 28px rgba\(20,25,45,\.14\)/);
   });
 
-  test('existing markup — the Institution Name label, Worldwide DB badge, and both autocomplete dropdowns — is untouched', () => {
+  // The "Worldwide DB" badge next to the label was removed on request (2026-11-27).
+  test('existing markup — the Institution Name label and both autocomplete dropdowns — is untouched', () => {
     expect(view).toContain('Institution Name');
-    expect(view).toContain('Worldwide DB');
+    expect(view).not.toContain('Worldwide DB');
     expect(view).toContain('id="ac-dropdown"');
     expect(view).toContain('id="e-ac-dropdown"');
     expect(view).toContain('oninput="instSearch(this.value)"');

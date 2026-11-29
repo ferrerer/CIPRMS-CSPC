@@ -456,8 +456,16 @@
                                         </div>
                                         <div class="col-12">
                                             <label class="form-label" for="cr-file">Approved (signed) copy <span class="text-danger">*</span></label>
-                                            <input type="file" class="form-control" id="cr-file" accept=".pdf,.jpg,.jpeg,.png,.docx">
+                                            <input type="file" class="form-control" id="cr-file" accept=".pdf,.jpg,.jpeg,.png,.docx" onchange="crScanToggle()">
                                             <div class="form-text">PDF, JPG, PNG, or DOCX — max 10MB.</div>
+                                            <!-- Scan to fill (2026-11-27): reads the attached agreement with the same extraction the other
+                                                 roles use (Gemini AI when enabled, OCR otherwise) and fills the fields above for review. -->
+                                            <div class="d-flex align-items-center flex-wrap gap-2 mt-2 d-none" id="cr-scan-row">
+                                                <button type="button" class="btn btn-sm btn-soft-primary" id="cr-scan-btn" onclick="crScanDocument()">
+                                                    <i class="ri-sparkling-line me-1"></i>Read document &amp; fill the form
+                                                </button>
+                                                <span class="fs-12 text-muted" id="cr-scan-status"></span>
+                                            </div>
                                         </div>
                                         <div class="col-12">
                                             <label class="form-label" for="cr-notes">Notes for CIRL</label>
@@ -1156,6 +1164,91 @@
     var CR_MAX_BYTES = 10 * 1024 * 1024;
     var crPendingUploadId = null;   // a report that was created but whose file upload failed — Send retries only the upload
 
+
+    /* ═══ SCAN TO FILL (2026-11-27) — College Dean: read the attached approved MOA/MOU with the shared extraction
+       service (POST /api/ocr/extract → Gemini AI when enabled, OCR otherwise) and pre-fill this form. The job is
+       discarded afterwards: the file itself is still uploaded by "Send to CIRL" exactly as before. ═══ */
+    function crScanToggle() {
+        var f = document.getElementById('cr-file');
+        document.getElementById('cr-scan-row').classList.toggle('d-none', !(f && f.files && f.files[0]));
+        document.getElementById('cr-scan-status').textContent = '';
+    }
+    function crIsoDate(str) {
+        if (!str) return '';
+        var d = new Date(str);
+        if (isNaN(d.getTime())) return '';
+        return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
+    function crSelectOption(id, value) {
+        var sel = document.getElementById(id);
+        if (!sel || !value) return false;
+        var v = String(value).toLowerCase();
+        var opt = Array.prototype.find.call(sel.options, function (o) {
+            var t = o.text.toLowerCase();
+            return o.value && (t === v || v.indexOf('(' + t + ')') !== -1 || v.indexOf(t) === 0);
+        });
+        if (opt) { sel.value = opt.value || opt.text; return true; }
+        return false;
+    }
+    function crScanApply(r) {
+        var filled = [];
+        var setVal = function (id, v, label) { var el = document.getElementById(id); if (el && v) { el.value = v; filled.push(label); } };
+        setVal('cr-inst', r.partner || '', 'Partner Institution');
+        var country = r.country ? (matchCountryOption(r.country) || r.country) : '';
+        setVal('cr-country', country, 'Country');
+        if (crSelectOption('cr-type', r.documentType)) filled.push('Agreement Type');
+        if (crSelectOption('cr-nature', r.nature)) filled.push('Nature');
+        setVal('cr-start', crIsoDate(r.startDate), 'Effective Date');
+        setVal('cr-end', crIsoDate(r.endDate), 'Expiry Date');
+        return filled;
+    }
+    function crScanDocument() {
+        var fileEl = document.getElementById('cr-file');
+        var file = fileEl && fileEl.files && fileEl.files[0];
+        var btn = document.getElementById('cr-scan-btn');
+        var status = document.getElementById('cr-scan-status');
+        if (!file) return;
+        if (file.size > CR_MAX_BYTES) { status.textContent = 'That file is too large. The maximum size is 10MB.'; return; }
+        btn.disabled = true;
+        status.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Reading the document…';
+        var fd = new FormData();
+        fd.append('document', file);
+        var done = function (msg, isErr) {
+            btn.disabled = false;
+            status.innerHTML = msg;
+            status.className = 'fs-12 ' + (isErr ? 'text-danger' : 'text-success');
+        };
+        fetch('/api/ocr/extract', { method: 'POST', body: fd, headers: { 'X-Requested-With': 'ciprms' } })
+            .then(function (res) { return res.json(); })
+            .then(function (data) {
+                if (!data || !data.success) { done(escapeHtml((data && data.error) || 'Could not read the document.'), true); return; }
+                var jobId = data.jobId;
+                var poll = function () {
+                    fetch('/api/ocr/status/' + jobId, { headers: { 'X-Requested-With': 'ciprms' } })
+                        .then(function (res) { return res.json(); })
+                        .then(function (st) {
+                            if (!st.success) { done(escapeHtml(st.error || 'Could not read the document.'), true); return; }
+                            if (st.status === 'processing') {
+                                status.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Reading the document… ' + (st.progress || 0) + '%';
+                                setTimeout(poll, 1200);
+                                return;
+                            }
+                            // The file is uploaded by "Send to CIRL" itself — drop the temporary extraction job.
+                            fetch('/api/ocr/discard', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'ciprms' }, body: JSON.stringify({ jobId: jobId }) }).catch(function () {});
+                            if (st.status !== 'done' || !st.result) { done(escapeHtml(st.error || 'Could not read the document.'), true); return; }
+                            var filled = crScanApply(st.result);
+                            var engine = st.result.extractionEngine === 'ai' ? 'AI (Gemini)' : 'OCR';
+                            done(filled.length
+                                ? '<i class="ri-checkbox-circle-line me-1"></i>Filled by ' + engine + ': ' + escapeHtml(filled.join(', ')) + '. Please check the values before sending.'
+                                : 'Read by ' + engine + ', but no form values were found. Please fill the form manually.', !filled.length);
+                        })
+                        .catch(function () { done('Network error while reading the document.', true); });
+                };
+                poll();
+            })
+            .catch(function () { done('Network error while uploading the document.', true); });
+    }
+
     function matchCountryOption(raw) {
         var q = String(raw || '').trim().toLowerCase();
         if (!q || typeof COUNTRY_OPTIONS === 'undefined') return null;
@@ -1207,7 +1300,7 @@
     })();
 
     function resetCollegeReportForm() {
-        ['cr-inst', 'cr-country', 'cr-type', 'cr-nature', 'cr-start', 'cr-end', 'cr-notes', 'cr-file'].forEach(function (id) { document.getElementById(id).value = ''; });
+        ['cr-inst', 'cr-country', 'cr-type', 'cr-nature', 'cr-start', 'cr-end', 'cr-notes', 'cr-file'].forEach(function (id) { document.getElementById(id).value = ''; }); crScanToggle();
         document.querySelectorAll('#panel-moa .is-invalid').forEach(function (el) { el.classList.remove('is-invalid'); });
     }
 

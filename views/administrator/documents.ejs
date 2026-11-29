@@ -429,6 +429,16 @@
       <div class="modal-body upload-modal-body">
         <!-- Stage 1: Upload Dropzone Area -->
         <div id="upload-stage" class="upload-modal-stage">
+            <!-- Upload mode (2026-11-27): extract details (OCR / AI) or just store the file as-is. -->
+            <div class="d-flex justify-content-center mb-3">
+                <div class="btn-group" role="group" aria-label="Upload mode">
+                    <input type="radio" class="btn-check" name="upload-mode" id="upload-mode-extract" value="extract" checked onchange="setUploadMode('extract')">
+                    <label class="btn btn-outline-primary btn-sm px-3" for="upload-mode-extract"><i class="ri-sparkling-line me-1"></i>Extract details</label>
+                    <input type="radio" class="btn-check" name="upload-mode" id="upload-mode-only" value="only" onchange="setUploadMode('only')">
+                    <label class="btn btn-outline-primary btn-sm px-3" for="upload-mode-only"><i class="ri-upload-2-line me-1"></i>Upload only</label>
+                </div>
+            </div>
+            <div id="upload-mode-extract-pane">
             <div class="mb-3 text-center">
                 <p class="ocr-helper-text mb-0 fs-13 text-muted">Upload an agreement, proposal, contract, or accreditation document. The system extracts text, suggests metadata, detects duplicates, and archives the file to the Document Library.</p>
             </div>
@@ -458,6 +468,89 @@
                 <button type="button" class="btn btn-primary btn-sm mt-2 d-none" id="btn-extract-multi">
                     <i class="ri-scan-2-line me-1"></i>Combine &amp; Extract
                 </button>
+            </div>
+            </div><!-- /upload-mode-extract-pane -->
+
+            <!-- Upload only (2026-11-27): no text extraction — the file is saved as-is with the details picked here.
+                 Type and Nature use the same lists as the Document Library's Type / Nature filters. -->
+            <div id="upload-mode-only-pane" class="uo-pane" style="display:none">
+                <div class="uo-note"><i class="ri-information-line"></i><span>The file is saved <strong>exactly as uploaded</strong> — nothing is read or extracted. Fill in the details below so it can be found with the library filters.</span></div>
+
+                <div class="uo-step"><span class="uo-num">1</span>Choose the files <span class="text-muted fw-normal text-lowercase ms-1">(up to 10 — each becomes its own document)</span></div>
+                <label class="uo-drop" id="uo-drop" for="uo-file">
+                    <input type="file" id="uo-file" class="d-none" accept=".pdf,.jpg,.jpeg,.png,.docx" multiple onchange="uoFilesPicked(this.files); this.value='';">
+                    <i class="ri-upload-cloud-2-line"></i>
+                    <span class="fw-semibold">Drop files here or click to browse</span>
+                    <span class="fs-12 text-muted">PDF, JPG, PNG, or DOCX · Maximum 10MB each</span>
+                </label>
+                <div id="uo-list" class="uo-list"></div>
+
+                <div class="uo-step"><span class="uo-num">2</span>Details <span class="text-muted fw-normal text-lowercase ms-1">(applied to every file)</span></div>
+                <div class="row g-3">
+                    <div class="col-md-3">
+                        <label class="uo-label" for="uo-type">Type</label>
+                        <select class="form-select" id="uo-type">
+                            <option value="MOA">MOA</option>
+                            <option value="MOU">MOU</option>
+                            <option value="">Other</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="uo-label" for="uo-nature">Nature</label>
+                        <select class="form-select" id="uo-nature" onchange="uoNatureChanged()">
+                            <option value="Research">Research</option>
+                            <option value="Student Exchange">Student Exchange</option>
+                            <option value="Joint Program">Joint Program</option>
+                            <option value="Faculty Development">Faculty Development</option>
+                            <option value="Technology Transfer">Technology Transfer</option>
+                            <option value="Community Outreach">Community Outreach</option>
+                            <option value="Partner Activities">Partner Activities</option>
+                            <option value="Achievements">Achievements</option>
+                            <option value="Other" selected>Other</option>
+                        </select>
+                    </div>
+                    <div class="col-md-5">
+                        <label class="uo-label" for="uo-inst">Institution / Partner <span class="text-muted fw-normal text-lowercase">(optional)</span></label>
+                        <input type="text" class="form-control" id="uo-inst" maxlength="200">
+                    </div>
+                </div>
+
+                <div class="alert alert-warning py-2 px-3 fs-13 mt-3 mb-0 d-none" id="uo-dup"></div>
+                <div class="alert alert-danger py-2 px-3 fs-13 mt-3 mb-0 d-none" id="uo-error"></div>
+
+                <div class="uo-actions">
+                    <span class="fs-12 text-muted"><i class="ri-shield-check-line me-1"></i>Same file checks as every upload · exact duplicates are flagged</span>
+                    <button type="button" class="btn btn-success" id="uo-save" onclick="uploadOnlySaveAll()"><i class="ri-upload-cloud-2-line me-1"></i>Upload to Library</button>
+                </div>
+                <style>
+                    .uo-pane { width: 100%; }   /* uses the full width of the Upload window */
+                    .uo-note { display: flex; gap: .6rem; align-items: flex-start; padding: .75rem 1rem; border-radius: .5rem;
+                        background: var(--vz-info-bg-subtle, #e1f3fb); color: var(--vz-body-color); font-size: .8125rem; margin-bottom: 1.25rem; }
+                    .uo-note i { color: var(--vz-info, #299cdb); font-size: 1.1rem; line-height: 1.2; }
+                    .uo-step { display: flex; align-items: center; gap: .5rem; font-size: .75rem; font-weight: 700; text-transform: uppercase;
+                        letter-spacing: .05em; color: var(--vz-primary, #405189); margin: 1.1rem 0 .65rem; }
+                    .uo-num { width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+                        background: var(--vz-primary, #405189); color: #fff; font-size: .7rem; }
+                    .uo-label { font-size: .6875rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em;
+                        color: var(--vz-secondary-color, #878a99); margin-bottom: .3rem; display: block; }
+                    .uo-actions { display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap;
+                        border-top: 1px solid var(--vz-border-color, #e9ebec); margin-top: 1.25rem; padding-top: 1rem; }
+                    @media (max-width: 575.98px) { .uo-actions { justify-content: center; } .uo-actions .btn { width: 100%; } }
+                    .uo-drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .2rem; cursor: pointer;
+                        padding: 1.4rem 1rem; border: 2px dashed var(--vz-border-color, #ced4da); border-radius: .6rem; text-align: center;
+                        background: var(--vz-light, #f8f9fa); transition: border-color .15s, background-color .15s; margin: 0; width: 100%; }
+                    .uo-drop i { font-size: 2rem; color: var(--vz-primary, #405189); line-height: 1; }
+                    .uo-drop:hover, .uo-drop.dragover { border-color: var(--vz-primary, #405189); background: var(--vz-primary-bg-subtle, #e2e5ed); }
+                    .uo-list { display: flex; flex-direction: column; gap: .5rem; margin-top: .75rem; }
+                    .uo-file { display: flex; align-items: center; gap: .6rem; padding: .5rem .6rem; border: 1px solid var(--vz-border-color, #e9ebec); border-radius: .5rem; }
+                    .uo-file .uo-ico { font-size: 1.5rem; flex-shrink: 0; }
+                    .uo-file .uo-meta { flex: 1 1 auto; min-width: 0; }
+                    .uo-file .uo-name { font-size: .75rem; color: var(--vz-secondary-color, #878a99); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+                    .uo-file .uo-state { flex-shrink: 0; font-size: .75rem; }
+                    .uo-file.is-done { border-color: var(--vz-success, #0ab39c); background: var(--vz-success-bg-subtle, #daf4f0); }
+                    .uo-file.is-error { border-color: var(--vz-danger, #f06548); }
+                    .uo-file.is-dup { border-color: var(--vz-warning, #f7b84b); }
+                </style>
             </div>
         </div>
 
@@ -489,7 +582,7 @@
                         </div>
                     </div>
                     <div class="d-flex align-items-center gap-2 flex-shrink-0">
-                        <span class="badge bg-success-subtle text-success fs-12 py-1 px-2" id="res-confidence-badge"><i class="ri-sparkling-fill me-1"></i>Confidence: —</span>
+                        <span class="badge bg-success-subtle text-success fs-12 py-1 px-2" id="res-confidence-badge"><i class="ri-sparkling-fill me-1"></i>—</span>
                     </div>
                 </div>
             </div>
@@ -644,6 +737,7 @@
                 if (dzPreview) dzPreview.style.display = 'none';
                 if (dzPrompt) dzPrompt.style.display = 'flex';
                 resetMultiPhotoPicker();
+                resetUploadOnly();
             });
         }
 
@@ -1438,7 +1532,10 @@
         document.getElementById('res-inst').value = result.institution || result.partner || result.issuingBody || '';
         document.getElementById('res-validity').value = [result.startDate, result.endDate].filter(Boolean).join(' – ');
         document.getElementById('res-rawtext').value = result.rawText || '';
-        document.getElementById('res-confidence-badge').innerHTML = '<i class="ri-sparkling-fill me-1"></i>Confidence: ' + Math.round(result.confidence) + '%';
+        // Which engine read the document (2026-11-27): Gemini AI, or the OCR fallback with its confidence.
+        document.getElementById('res-confidence-badge').innerHTML = result.extractionEngine === 'ai'
+            ? '<i class="ri-sparkling-fill me-1"></i>Extracted by AI (Gemini)'
+            : '<i class="ri-scan-line me-1"></i>Extracted by OCR';
 
         var fileNameEl = document.getElementById('res-file-name');
         if (fileNameEl) fileNameEl.textContent = result.originalFilename || result.title || 'Uploaded Document';
@@ -1582,6 +1679,164 @@
             icon.className = 'ri-arrow-down-s-line me-1';
         }
     }
+
+
+    // ── Upload only (2026-11-27): store files without extraction ───────────────
+    // Several files at once (max 10): each becomes its own document with its own title; Type / Nature /
+    // Institution apply to all. Files upload one at a time (POST /api/documents/upload) with a status per row.
+    var UO_MAX_FILES = 10;
+    var UO_MAX_BYTES = 10 * 1024 * 1024;
+    var UO_EXTS = ['.pdf', '.jpg', '.jpeg', '.png', '.docx'];
+    var uoItems = [];       // { file, title, state: 'ready'|'uploading'|'done'|'dup'|'error', message, matches }
+    var uoUploading = false;
+
+    function setUploadMode(mode) {
+        document.getElementById('upload-mode-extract-pane').style.display = mode === 'only' ? 'none' : '';
+        document.getElementById('upload-mode-only-pane').style.display = mode === 'only' ? '' : 'none';
+    }
+    function resetUploadOnly() {
+        uoItems = [];
+        uoUploading = false;
+        uoRenderList();
+        var inst = document.getElementById('uo-inst'); if (inst) inst.value = '';
+        var t = document.getElementById('uo-type'); if (t) { t.value = 'MOA'; t.disabled = false; }
+        var n = document.getElementById('uo-nature'); if (n) n.value = 'Other';
+        var err = document.getElementById('uo-error'); if (err) { err.classList.add('d-none'); err.textContent = ''; }
+        var dup = document.getElementById('uo-dup'); if (dup) { dup.classList.add('d-none'); dup.innerHTML = ''; }
+        var btn = document.getElementById('uo-save'); if (btn) { btn.disabled = false; btn.innerHTML = '<i class="ri-upload-cloud-2-line me-1"></i>Upload to Library'; }
+        var ex = document.getElementById('upload-mode-extract'); if (ex) ex.checked = true;
+        setUploadMode('extract');
+    }
+    // Partner Activities / Achievements are document kinds in the library's Nature filter, not MOA/MOU natures,
+    // so the Type box does not apply to them.
+    function uoNatureChanged() {
+        var n = document.getElementById('uo-nature').value;
+        document.getElementById('uo-type').disabled = (n === 'Partner Activities' || n === 'Achievements');
+    }
+    function uoShowError(msg) {
+        var box = document.getElementById('uo-error');
+        if (!msg) { box.classList.add('d-none'); box.textContent = ''; return; }
+        box.textContent = msg; box.classList.remove('d-none');
+    }
+    function uoFileIcon(name) {
+        var ext = (name.split('.').pop() || '').toLowerCase();
+        if (ext === 'pdf') return 'ri-file-pdf-2-line text-danger';
+        if (ext === 'docx') return 'ri-file-word-2-line text-primary';
+        return 'ri-image-line text-success';
+    }
+    function uoFmtSize(b) { return b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB'; }
+
+    function uoFilesPicked(fileList) {
+        if (uoUploading) return;
+        var errors = [];
+        Array.prototype.forEach.call(fileList || [], function (f) {
+            var ext = '.' + (f.name.split('.').pop() || '').toLowerCase();
+            if (UO_EXTS.indexOf(ext) === -1) { errors.push('"' + f.name + '": only PDF, JPG, PNG, or DOCX.'); return; }
+            if (f.size > UO_MAX_BYTES) { errors.push('"' + f.name + '": larger than 10MB.'); return; }
+            if (uoItems.some(function (it) { return it.file.name === f.name && it.file.size === f.size; })) return; // already listed
+            if (uoItems.length >= UO_MAX_FILES) { errors.push('"' + f.name + '": skipped — maximum ' + UO_MAX_FILES + ' files at once.'); return; }
+            uoItems.push({ file: f, title: f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim(), state: 'ready' });
+        });
+        uoShowError(errors.join(' '));
+        uoRenderList();
+    }
+
+    function uoRenderList() {
+        var list = document.getElementById('uo-list');
+        if (!list) return;
+        list.innerHTML = uoItems.map(function (it, i) {
+            var state = '';
+            if (it.state === 'uploading') state = '<span class="uo-state text-primary"><span class="spinner-border spinner-border-sm me-1"></span>Uploading</span>';
+            else if (it.state === 'done') state = '<span class="uo-state text-success fw-semibold"><i class="ri-checkbox-circle-fill me-1"></i>Uploaded</span>';
+            else if (it.state === 'error') state = '<span class="uo-state text-danger" title="' + escHtml(it.message || '') + '"><i class="ri-error-warning-fill me-1"></i>' + escHtml(it.message || 'Failed') + '</span>';
+            else if (it.state === 'dup') state = '<span class="uo-state text-warning d-flex align-items-center gap-1" title="Already in the library: ' + escHtml((it.matches || []).join(', ')) + '"><i class="ri-file-copy-line"></i>Already in library <button type="button" class="btn btn-sm btn-warning py-0 px-2 ms-1" onclick="uoUploadAnyway(' + i + ')">Upload anyway</button></span>';
+            var locked = it.state === 'uploading' || it.state === 'done';
+            return '<div class="uo-file' + (it.state === 'done' ? ' is-done' : it.state === 'error' ? ' is-error' : it.state === 'dup' ? ' is-dup' : '') + '">' +
+                '<i class="uo-ico ' + uoFileIcon(it.file.name) + '"></i>' +
+                '<div class="uo-meta">' +
+                    '<input type="text" class="form-control form-control-sm" maxlength="200" value="' + escHtml(it.title) + '" aria-label="Title for ' + escHtml(it.file.name) + '"' + (locked ? ' disabled' : '') + ' oninput="uoItems[' + i + '].title = this.value">' +
+                    '<div class="uo-name mt-1">' + escHtml(it.file.name) + ' · ' + uoFmtSize(it.file.size) + '</div>' +
+                '</div>' +
+                state +
+                (locked ? '' : '<button type="button" class="btn btn-sm btn-ghost-danger flex-shrink-0" title="Remove" onclick="uoRemove(' + i + ')"' + (uoUploading ? ' disabled' : '') + '><i class="ri-close-line"></i></button>') +
+            '</div>';
+        }).join('');
+        var btn = document.getElementById('uo-save');
+        var pending = uoItems.filter(function (it) { return it.state === 'ready' || it.state === 'error'; }).length;
+        if (btn && !uoUploading) {
+            btn.disabled = pending === 0;
+            btn.innerHTML = '<i class="ri-upload-cloud-2-line me-1"></i>Upload ' + (pending > 1 ? pending + ' files' : 'to Library');
+        }
+    }
+    function uoRemove(i) { if (!uoUploading) { uoItems.splice(i, 1); uoRenderList(); } }
+
+    // Uploads one item; resolves when done. acknowledgeDuplicate re-sends an exact duplicate on purpose.
+    function uoUploadOne(it, acknowledgeDuplicate) {
+        var fd = new FormData();
+        fd.append('document', it.file);
+        fd.append('title', it.title.trim());
+        fd.append('documentType', document.getElementById('uo-type').value);
+        fd.append('nature', document.getElementById('uo-nature').value);
+        fd.append('institution', document.getElementById('uo-inst').value.trim());
+        if (acknowledgeDuplicate) fd.append('acknowledgeDuplicate', 'true');
+        it.state = 'uploading'; uoRenderList();
+        return fetch('/api/documents/upload', { method: 'POST', body: fd, headers: { 'X-Requested-With': 'ciprms' } })
+            .then(function (r) { return r.json().then(function (body) { return { status: r.status, body: body }; }); })
+            .then(function (res) {
+                if (res.status === 409 && res.body.duplicate) {
+                    it.state = 'dup';
+                    it.matches = (res.body.matches || []).map(function (m) { return m.title || ('Document #' + m.id); });
+                } else if (!res.body.success) {
+                    it.state = 'error'; it.message = res.body.error || 'Upload failed';
+                } else {
+                    it.state = 'done';
+                }
+            })
+            .catch(function () { it.state = 'error'; it.message = 'Network error'; })
+            .then(function () { uoRenderList(); });
+    }
+
+    function uploadOnlySaveAll() {
+        if (uoUploading) return;
+        if (!uoItems.length) { uoShowError('Choose at least one file to upload.'); return; }
+        var untitled = uoItems.filter(function (it) { return (it.state === 'ready' || it.state === 'error') && !it.title.trim(); });
+        if (untitled.length) { uoShowError('Every file needs a title.'); return; }
+        uoShowError('');
+        var queue = uoItems.filter(function (it) { return it.state === 'ready' || it.state === 'error'; });
+        if (!queue.length) return;
+        uoUploading = true;
+        var btn = document.getElementById('uo-save');
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Uploading…';
+        queue.reduce(function (p, it) { return p.then(function () { return uoUploadOne(it, false); }); }, Promise.resolve())
+            .then(uoFinish);
+    }
+    function uoUploadAnyway(i) {
+        if (uoUploading || !uoItems[i]) return;
+        uoUploading = true;
+        uoUploadOne(uoItems[i], true).then(uoFinish);
+    }
+    function uoFinish() {
+        uoUploading = false;
+        uoRenderList();
+        var done = uoItems.filter(function (it) { return it.state === 'done'; }).length;
+        var left = uoItems.length - done;
+        if (done) loadDocuments();
+        if (!left) {
+            bootstrap.Modal.getInstance(document.getElementById('uploadModal'))?.hide();
+            showToast('<i class="ri-checkbox-circle-line me-1"></i>' + done + ' file' + (done === 1 ? '' : 's') + ' uploaded to the library (no extraction).');
+        } else if (done) {
+            showToast('<i class="ri-information-line me-1"></i>' + done + ' uploaded · ' + left + ' need' + (left === 1 ? 's' : '') + ' attention (see the list).', '#f7b84b');
+        }
+    }
+    // Drag & drop onto the drop box.
+    document.addEventListener('DOMContentLoaded', function () {
+        var drop = document.getElementById('uo-drop');
+        if (!drop) return;
+        ['dragenter', 'dragover'].forEach(function (ev) { drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add('dragover'); }); });
+        ['dragleave', 'drop'].forEach(function (ev) { drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.remove('dragover'); }); });
+        drop.addEventListener('drop', function (e) { uoFilesPicked(e.dataTransfer && e.dataTransfer.files); });
+    });
 
     function saveDocument() {
         if (!currentJobId) {

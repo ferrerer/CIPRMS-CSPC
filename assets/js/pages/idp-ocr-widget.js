@@ -107,9 +107,7 @@
     el.addEventListener('input', clear, { once: true });
     el.addEventListener('change', clear, { once: true });
 
-    if (confidence != null && confidence > 0 && confidence < LOW_CONFIDENCE_THRESHOLD) {
-      el.classList.add('ocr-low-confidence');
-    }
+    // Low-confidence red border removed (2026-11-27): confidence levels are no longer shown in extraction.
   }
 
   // Maps a free-text detected document type onto one of a form's actual
@@ -129,6 +127,8 @@
   function renderResult(containerId, result, opts) {
     injectStyleOnce();
     opts = opts || {};
+    // Confidence levels are no longer shown anywhere in extraction (2026-11-27).
+    opts.hideConfidence = true;
     var container = document.getElementById(containerId);
     if (!container || !result) return;
 

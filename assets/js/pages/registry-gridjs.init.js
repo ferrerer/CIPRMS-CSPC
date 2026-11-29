@@ -826,18 +826,15 @@ function renderDssAlerts() {
 function applyFilter() {
   var q   = (document.getElementById('reg-search')||{value:''}).value.toLowerCase();
   var typ = document.getElementById('reg-type').value;
-  var cat = document.getElementById('reg-cat').value;
+  // Category and Region filters were removed from Monitoring (2026-11-27).
   var st  = document.getElementById('reg-status').value;
-  var reg = document.getElementById('reg-region').value;
   var unt = document.getElementById('reg-unit').value;
   var yrs = document.getElementById('reg-yr-signed').value;
   var yre = document.getElementById('reg-yr-exp').value;
   filtered = partnerships.filter(function(p) {
     return (!q   || p.inst.toLowerCase().includes(q) || p.country.toLowerCase().includes(q))
         && (!typ || p.type === typ)
-        && (!cat || p.cat === cat)
         && (!st  || p.status === st)
-        && (!reg || p.region === reg)
         // unit is an array on records created via the multi-unit combobox
         // (legacy records still hold a single string) — the filter matches
         // if the chosen unit is any one of the partnership's units.
@@ -850,7 +847,7 @@ function applyFilter() {
 }
 
 function clearFilters() {
-  ['reg-search','reg-type','reg-cat','reg-status','reg-region','reg-unit','reg-yr-signed','reg-yr-exp'].forEach(function(id) {
+  ['reg-search','reg-type','reg-status','reg-unit','reg-yr-signed','reg-yr-exp'].forEach(function(id) {
     var el = document.getElementById(id); if (el) el.value = '';
   });
   applyFilter();
@@ -858,7 +855,7 @@ function clearFilters() {
 
 // Contextual report generation (2026-11 panel recommendation) — fetches the Custom Report Builder's own
 // preview backend (/api/reports/custom/preview, views/administrator/reports.ejs's previewCustomReport()
-// calls the exact same endpoint) with Monitoring's current Type/Category/Status/Unit filters, and renders
+// calls the exact same endpoint) with Monitoring's current Type/Status/Unit filters, and renders
 // the result into a modal on THIS page. No redirect, no new tab, no separate reporting engine — only the
 // rendering is duplicated (trimmed down: no Group By controls, no Compare view), the data and backend are
 // the same one Reports & Analytics itself uses. region/year/search filters have no equivalent field in the
@@ -866,11 +863,14 @@ function clearFilters() {
 function monitoringGenerateReport() {
   var params = new URLSearchParams({ reportType: 'Detailed' });
   var agtype = (document.getElementById('reg-type') || {}).value;
-  var cat = (document.getElementById('reg-cat') || {}).value;
   var status = (document.getElementById('reg-status') || {}).value;
   var unit = (document.getElementById('reg-unit') || {}).value;
+  // Yr Signed / Yr Expiry filters carry over too (2026-11-27).
+  var yrSigned = (document.getElementById('reg-yr-signed') || {}).value;
+  var yrExpiry = (document.getElementById('reg-yr-exp') || {}).value;
   if (agtype) params.set('agtype', agtype);
-  if (cat) params.set('cat', cat);
+  if (yrSigned) params.set('yearSigned', yrSigned);
+  if (yrExpiry) params.set('yearExpiry', yrExpiry);
   if (status) params.set('status', status);
   if (unit) params.set('unit', unit);
 
@@ -944,7 +944,7 @@ function monRenderReportPreview(data) {
   var filtersEl = document.getElementById('mon-prev-filters');
   var badgesHtml = '';
   if (data.filters) {
-    var LABELS = { reportType: 'Report Type', category: 'Category', dateFrom: 'Date From', dateTo: 'Date To', unit: 'College / Unit', agreementType: 'Agreement Type', country: 'Country', status: 'Status', compareBy: 'Compare By', groupBy: 'Group By' };
+    var LABELS = { reportType: 'Report Type', category: 'Category', dateFrom: 'Date From', dateTo: 'Date To', unit: 'College / Unit', agreementType: 'Agreement Type', country: 'Country', status: 'Status', yearSigned: 'Year Signed', yearExpiry: 'Year of Expiry', compareBy: 'Compare By', groupBy: 'Group By' };
     Object.entries(data.filters).forEach(function (pair) {
       var label = LABELS[pair[0]] || pair[0];
       badgesHtml += '<span class="badge bg-light text-body border me-1 mb-1"><strong>' + escapeHtml(label) + ':</strong> ' + escapeHtml(pair[1]) + '</span>';
@@ -1625,7 +1625,10 @@ function ocrSucceed(result) {
   document.getElementById('ocr-extract-btn').disabled = false;
   ocrShow('ocr-progress-wrap', false);
   ocrShow('ocr-result-box', true);
-  document.getElementById('ocr-confidence-badge').textContent = 'Confidence: ' + Math.round(result.confidence) + '%';
+  // Which engine read the document (2026-11-27): Gemini AI, or the OCR fallback with its confidence.
+  document.getElementById('ocr-confidence-badge').textContent = result.extractionEngine === 'ai'
+    ? 'Extracted by AI (Gemini)'
+    : 'Extracted by OCR';
   document.getElementById('ocr-doctype-badge').textContent = 'Document type: ' + (result.documentType || 'Unrecognized');
   document.getElementById('ocr-raw-text').textContent = result.rawText;
   if (window.IDP) {

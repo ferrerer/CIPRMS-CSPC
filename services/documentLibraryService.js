@@ -4,6 +4,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { getDb, insertWithNextId } = require('../db');
 const documentStorageService = require('./documentStorageService');
+const aiExtraction = require('./aiExtractionService');
 
 const DOCUMENTS_DIR = path.join(__dirname, '..', 'uploads', 'documents');
 if (!fs.existsSync(DOCUMENTS_DIR)) fs.mkdirSync(DOCUMENTS_DIR, { recursive: true });
@@ -281,7 +282,8 @@ async function archiveToDocumentLibrary(tempFilePath, originalName, extraction, 
     status: extraction ? 'Active' : 'Needs Review',
     fileLink: `/uploads/documents/${permanentName}`,
     driveFileId: null, // set asynchronously by uploadToDriveInBackground() below, after this document already exists
-    tags: [type, extraction ? 'OCR Extracted' : 'OCR Failed'].concat(issuingBody ? [issuingBody] : []),
+    // uploadOnly (2026-11-27): saved via "Upload only" — never read, so it is tagged as such, not as an OCR result.
+    tags: [type, meta.uploadOnly ? 'Not Extracted' : extraction ? 'OCR Extracted' : 'OCR Failed'].concat(issuingBody ? [issuingBody] : []),
     uploadedBy: meta.uploadedBy || 'Unknown',
     uploadedByEmail: meta.uploadedByEmail || null,
     uploadedAt: new Date().toISOString(),
@@ -359,16 +361,56 @@ async function archiveToDocumentLibrary(tempFilePath, originalName, extraction, 
   // entirely under Jest: the existing test suite's local-disk assertions (e.g.
   // test/partnership-document-persistence.test.js) expect the file to stay on disk, unaffected by this.
   if (!process.env.JEST_WORKER_ID) {
+    const mimeType = EXT_MIME_TYPES[ext.toLowerCase()];
+    // Files attached to requests/achievements never went through the OCR review screen, so nothing read
+    // them. When AI extraction is on, Gemini reads them in the background first (2026-11-27), THEN the
+    // Drive upload runs — it deletes the local copy, so it must come after the read.
+    const needsReading = !(extraction && extraction.rawText) && (meta.requestType || meta.requestId != null || meta.achievementId != null);
+    const enrich = needsReading && mimeType && aiExtraction.isEnabled()
+      ? enrichWithAiInBackground(db, doc.id, permanentPath, mimeType)
+      : Promise.resolve();
     // 2026-11 Drive filename preservation fix: the file UPLOADED TO DRIVE must be named after what the user
     // actually uploaded (originalName), not permanentName (the generated "<timestamp>-<hex>.<ext>" the local
     // disk copy uses to avoid local filename collisions — a disk-only concern that never needs to leak into
     // Drive's own name, since Drive tolerates multiple files sharing one name in the same folder without any
     // overwrite risk). Falls back to permanentName only on the rare path with no original name at all (never
     // silently drop the upload over a missing display name).
-    uploadToDriveInBackground(db, doc.id, permanentPath, originalName || permanentName, EXT_MIME_TYPES[ext.toLowerCase()]);
+    enrich.finally(() => uploadToDriveInBackground(db, doc.id, permanentPath, originalName || permanentName, mimeType));
   }
 
   return { documentId: doc.id, fileLink: doc.fileLink };
+}
+
+// Background AI read of a request/achievement attachment (2026-11-27). Adds the full text (search), summary,
+// keywords and any detail the request did not already supply (country, nature, dates…). Never overwrites
+// what the uploader/request set (title, type, institution). Failures are logged and otherwise ignored.
+async function enrichWithAiInBackground(db, documentId, localPath, mimeType) {
+  try {
+    const { text, ai } = await aiExtraction.extractDocument(localPath, mimeType);
+    const f = aiExtraction.buildFields(text, ai);
+    const current = await db.collection('documents').findOne({ id: documentId });
+    if (!current) return;
+    const set = {
+      ocrText: text,
+      summary: f.summary || current.summary || null,
+      searchKeywords: f.searchKeywords || [],
+      tags: Array.from(new Set((current.tags || []).filter((t) => t !== 'OCR Failed' && t !== 'OCR Extracted').concat('AI Extracted'))),
+      extractionEngine: 'ai'
+    };
+    const fillIfEmpty = (key, value) => { if (value != null && value !== '' && (current[key] == null || current[key] === '' || current[key] === 'Unknown')) set[key] = value; };
+    fillIfEmpty('institution', f.institution);
+    fillIfEmpty('partner', f.partner || f.institution);
+    ['country', 'category', 'region', 'nature', 'unit', 'issuingBody', 'accreditationLevel', 'certificateNumber', 'accreditedProgram']
+      .forEach((k) => fillIfEmpty(k, f[k]));
+    if (!current.validity && (f.startDate || f.endDate)) set.validity = `${f.startDate || '?'} – ${f.endDate || '?'}`;
+    if (!current.expiration && (f.startDate || f.endDate)) {
+      set.expiration = { startDate: f.startDate || null, endDate: f.endDate || null, duration: f.duration || null,
+        remainingDays: f.remainingDays != null ? f.remainingDays : null, expirationLabel: f.expirationLabel || null };
+    }
+    await db.collection('documents').updateOne({ id: documentId }, { $set: set });
+  } catch (err) {
+    console.warn(`⚠️  Document Library: background AI read skipped for document ${documentId}:`, err && err.message);
+  }
 }
 
 // Fire-and-forget: reads the just-saved local file, uploads it to the connected Google Drive account, and
@@ -460,4 +502,4 @@ async function archiveRequestRecordToLibrary(db, meta) {
   }));
 }
 
-module.exports = { archiveToDocumentLibrary, updateDocument, archiveRequestRecordToLibrary, supersedePreviousRequestDocuments, findPossibleDuplicates, scopeDuplicateMatchesForViewer, DOCUMENTS_DIR, EXT_MIME_TYPES };
+module.exports = { archiveToDocumentLibrary, updateDocument, archiveRequestRecordToLibrary, supersedePreviousRequestDocuments, findPossibleDuplicates, scopeDuplicateMatchesForViewer, DOCUMENTS_DIR, EXT_MIME_TYPES, enrichWithAiInBackground };

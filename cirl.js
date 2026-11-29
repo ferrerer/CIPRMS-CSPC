@@ -4506,6 +4506,67 @@ app.get('/api/documents', requireUploader, async (req, res) => {
 
 // Documents uploaded by the current user only — used by the potential_partner
 // Document Library so an external organization never sees another org's files.
+// ── UPLOAD ONLY (2026-11-27) ─────────────────────────────────────────────────
+// Saves a file straight to the Document Library WITHOUT text extraction (no OCR / AI): the uploader types the
+// title, type and institution themselves. Same file checks as every other upload (type/size via uploadDoc,
+// real file content via verifyMagicBytes). An identical file (same SHA-256) already in the library returns
+// 409 { duplicate } unless the request says acknowledgeDuplicate=true ("Upload anyway").
+app.post('/api/documents/upload', requireUploader, (req, res) => {
+  uploadDoc.single('document')(req, res, async (err) => {
+    if (err instanceof multer.MulterError) {
+      return res.status(400).json({ success: false, error: err.code === 'LIMIT_FILE_SIZE' ? 'File is too large. Maximum size is 10MB.' : err.message });
+    }
+    if (err) {
+      if (!err.clientSafe) console.error('❌ Upload-only error:', err);
+      return res.status(400).json({ success: false, error: err.clientSafe ? err.message : 'Upload failed. Please try again.' });
+    }
+    if (!req.file) return res.status(400).json({ success: false, error: 'Choose a file to upload.' });
+    if (!verifyMagicBytes(req.file)) {
+      return res.status(400).json({ success: false, error: 'That file is not a valid PDF, JPG, PNG, or DOCX.' });
+    }
+    const cleanup = () => fs.unlink(req.file.path, () => {});
+    const title = String(req.body.title || '').trim().slice(0, 200);
+    let documentType = String(req.body.documentType || '').trim().slice(0, 60);
+    const institution = String(req.body.institution || '').trim().slice(0, 200) || null;
+    // Nature: the same list as the Document Library's Nature filter. "Partner Activities" and "Achievements"
+    // are document kinds in that filter (not natures), so they set the type instead.
+    const UPLOAD_NATURES = ['Research', 'Student Exchange', 'Joint Program', 'Faculty Development', 'Technology Transfer', 'Community Outreach', 'Other'];
+    let nature = String(req.body.nature || '').trim();
+    if (nature === 'Partner Activities') { documentType = 'Partner Activities'; nature = ''; }
+    else if (nature === 'Achievements') { documentType = 'Achievement'; nature = ''; }
+    else if (!UPLOAD_NATURES.includes(nature)) nature = '';
+    if (!title) { cleanup(); return res.status(400).json({ success: false, error: 'Enter a title for the document.' }); }
+    try {
+      const db = getDb();
+      const user = req.session.user;
+      const fileHash = crypto.createHash('sha256').update(await fs.promises.readFile(req.file.path)).digest('hex');
+      if (req.body.acknowledgeDuplicate !== 'true') {
+        const scope = OWN_SCOPE_ROLES.includes(user.role) ? { uploadedByEmail: user.email } : {};
+        const same = await db.collection('documents')
+          .find({ ...scope, fileHash, superseded: { $ne: true } }, { projection: { id: 1, title: 1, uploadedAt: 1 } })
+          .limit(5).toArray();
+        if (same.length) {
+          cleanup();
+          return res.status(409).json({ success: false, duplicate: true, matches: same.map((d) => ({ id: d.id, title: d.title })) });
+        }
+      }
+      const { documentId, fileLink } = await archiveToDocumentLibrary(req.file.path, req.file.originalname, {
+        title, documentType: documentType || null, institution, partner: institution,
+        nature: nature && nature !== 'Other' ? nature : null
+      }, {
+        uploadedBy: user.name, uploadedByEmail: user.email, fileHash, uploadOnly: true,
+        ...(req.body.acknowledgeDuplicate === 'true' ? { duplicateAcknowledged: true, acknowledgedBy: user.email } : {})
+      });
+      await logActivity(db, user, 'ADD', `Document uploaded without extraction: ${title}`, { category: 'Document', status: 'success' });
+      res.json({ success: true, documentId, fileLink });
+    } catch (e) {
+      console.error('❌ Upload-only save error:', e);
+      cleanup();
+      res.status(500).json({ success: false, error: 'Could not save the document. Please try again.' });
+    }
+  });
+});
+
 app.get('/api/documents/mine', requireAuth, async (req, res) => {
   const email = req.session.user ? req.session.user.email : '';
   try {
@@ -5884,6 +5945,8 @@ function buildPartnershipFilterSummary(filters) {
   if (filters.agreementType && filters.agreementType !== 'All') parts.push(`Agreement Type: ${filters.agreementType}`);
   if (filters.country && filters.country !== 'All') parts.push(`Country: ${filters.country}`);
   if (filters.status && filters.status !== 'All') parts.push(`Status: ${filters.status}`);
+  if (filters.yearSigned) parts.push(`Year Signed: ${filters.yearSigned}`);
+  if (filters.yearExpiry) parts.push(`Year of Expiry: ${filters.yearExpiry}`);
   if (filters.groupBy && filters.groupBy !== 'None') parts.push(`Grouped by: ${filters.groupBy}`);
   return parts.length ? `Filters: ${parts.join('  ·  ')}` : 'Filters: None — all records';
 }
@@ -6300,6 +6363,10 @@ async function computeCustomReportData(db, query, user) {
   const nature = query.nature || '';
   const country = query.country || '';
   const inst = query.inst || '';
+  // Year Signed / Year of Expiry (2026-11-27) — sent by Monitoring's "Generate Report" so the report matches
+  // its Yr Signed / Yr Expiry filters. Only a plain 4-digit year is accepted.
+  const yearSigned = /^\d{4}$/.test(String(query.yearSigned || '')) ? Number(query.yearSigned) : null;
+  const yearExpiry = /^\d{4}$/.test(String(query.yearExpiry || '')) ? Number(query.yearExpiry) : null;
   const compareByInput = query.compareBy || 'Country';
   // The Custom Report Builder's "Group By" dropdown (cr-groupby in
   // reports.ejs) — independent of `reportType`/`compareByInput` above, which
@@ -6334,6 +6401,10 @@ async function computeCustomReportData(db, query, user) {
   if (typeof nature === 'string' && nature) filter.nature = nature;
 
   let docs = await db.collection('partnerships').find(filter).sort({ id: 1 }).toArray();
+  // Same year logic as the Monitoring table (stored startYear/endYear, else the year of start/end).
+  const yearOf = (stored, date) => Number(stored) || (date ? new Date(date).getFullYear() : null);
+  if (yearSigned) docs = docs.filter((d) => yearOf(d.startYear, d.start) === yearSigned);
+  if (yearExpiry) docs = docs.filter((d) => yearOf(d.endYear, d.end) === yearExpiry);
 
   // Status resolution — two cases:
   // 1. Status-typed Report Type (Active Partnerships, Expired Partnerships, etc.):
@@ -6586,6 +6657,8 @@ async function computeCustomReportData(db, query, user) {
       agreementType: agtype || 'All',
       country: country || 'All',
       status: effectiveStatusFilter || 'All',
+      ...(yearSigned ? { yearSigned } : {}),
+      ...(yearExpiry ? { yearExpiry } : {}),
       compareBy,
       groupBy: GROUPBY_FIELD_TO_LABEL[groupByInput] || 'None'
     },

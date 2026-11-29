@@ -9,6 +9,7 @@ const Tesseract = require('tesseract.js');
 const { PDFParse } = require('pdf-parse');
 const mammoth = require('mammoth');
 const { extractFields } = require('./extractionService');
+const aiExtraction = require('./aiExtractionService');
 const { UPLOAD_DIR, DOCX_MIME } = require('../middleware/uploadMiddleware');
 const { archiveToDocumentLibrary, supersedePreviousRequestDocuments, findPossibleDuplicates } = require('./documentLibraryService');
 const { analyzeImageQuality } = require('./imageQualityService');
@@ -294,6 +295,34 @@ async function processImage(filePath, jobId) {
   return { text, confidence, method: 'ocr', pages: 1, imageQuality };
 }
 
+// ── Multiple photos: OCR each photo directly (2026-11-27 multi-photo fix) ────
+// The photos are already images, so they are read as-is (one reused Tesseract worker) instead of being
+// re-rendered from the merged PDF — that round-trip alone took ~30s for 4 phone photos and pushed larger
+// sets past the time limit ("OCR processing failed"). The merged PDF is still what gets archived.
+async function processPhotos(imagePaths, jobId) {
+  updateJob(jobId, { progress: 15, stage: 'preprocessing-photos' });
+  const firstBuffer = await fsp.readFile(imagePaths[0]);
+  const imageQuality = await analyzeImageQuality(firstBuffer).catch(() => ({ metrics: {}, warnings: [] }));
+  const texts = [];
+  const confidences = [];
+  const { worker, setProgressHandler } = await createReusableWorker();
+  try {
+    for (let i = 0; i < imagePaths.length; i++) {
+      const base = 20 + Math.round((i / imagePaths.length) * 70);
+      updateJob(jobId, { progress: base, stage: `ocr-photo-${i + 1}-of-${imagePaths.length}` });
+      const processed = await preprocessImage(await fsp.readFile(imagePaths[i]));
+      setProgressHandler((p) => updateJob(jobId, { progress: base + Math.round((p * 70) / imagePaths.length) }));
+      const { text, confidence } = await ocrImage(processed, null, worker);
+      texts.push(text);
+      confidences.push(confidence);
+    }
+  } finally {
+    await worker.terminate();
+  }
+  const avg = confidences.length ? Math.round(confidences.reduce((a, b) => a + b, 0) / confidences.length) : 0;
+  return { text: texts.join('\n\n'), confidence: avg, method: 'ocr', pages: imagePaths.length, imageQuality };
+}
+
 // ── Word document handling (2026-11): direct text extraction, no OCR ────────
 // A .docx's text is already digital — there is nothing to rasterize or run Tesseract on, so this mirrors
 // processPdf()'s own "text-layer" fast path exactly: full confidence, no imageQuality (there is no page
@@ -318,18 +347,43 @@ async function processDocx(filePath, jobId) {
 // The uploaded file is kept in the temp uploads directory while the job is
 // live; permanent archiving to the Document Library only happens when the user
 // explicitly confirms via POST /api/ocr/confirm (handled in ocrController).
-async function runJob(jobId, filePath, mimetype, meta = {}) {
+// sourceImages (multi-photo jobs only): the original photos the merged PDF at filePath was built from — OCR
+// reads them directly (processPhotos), and they are deleted once the job finishes either way.
+async function runJob(jobId, filePath, mimetype, meta = {}, sourceImages = null) {
   const startedAt = Date.now();
+  // More pages need more time: 90s base + 30s per extra photo.
+  const timeoutMs = OCR_TIMEOUT_MS + Math.max(0, ((sourceImages && sourceImages.length) || 1) - 1) * 30 * 1000;
   try {
     updateJob(jobId, { progress: 5, stage: 'starting' });
 
-    const ocrResult = await withTimeout(
-      mimetype === 'application/pdf' ? processPdf(filePath, jobId)
-        : mimetype === DOCX_MIME ? processDocx(filePath, jobId)
-        : processImage(filePath, jobId),
-      OCR_TIMEOUT_MS,
-      'OCR processing timed out. Try a smaller file or a clearer scan.'
-    );
+    // AI extraction first (2026-11-27) when enabled (AI_EXTRACTION_ENABLED=true + GEMINI_API_KEY): Gemini
+    // reads the file itself and returns the text plus the structured fields. On ANY failure it falls through
+    // to the original Tesseract/text-layer path below, unchanged, so an upload never fails because of AI.
+    let ocrResult = null;
+    let aiData = null;
+    let aiModel = null;
+    if (aiExtraction.isEnabled()) {
+      updateJob(jobId, { progress: 20, stage: 'ai-reading-document' });
+      try {
+        const ai = await aiExtraction.extractDocument(filePath, mimetype, sourceImages);
+        ocrResult = { text: ai.text, confidence: aiExtraction.AI_FIELD_CONFIDENCE, method: 'gemini-ai', pages: sourceImages ? sourceImages.length : null, imageQuality: null };
+        aiData = ai.ai;
+        aiModel = ai.model;
+      } catch (aiErr) {
+        console.warn('⚠️  AI extraction failed — falling back to OCR:', jobId, aiErr && aiErr.message);
+        updateJob(jobId, { progress: 10, stage: 'ai-fallback-ocr' });
+      }
+    }
+    if (!ocrResult) {
+      ocrResult = await withTimeout(
+        sourceImages && sourceImages.length ? processPhotos(sourceImages, jobId)
+          : mimetype === 'application/pdf' ? processPdf(filePath, jobId)
+          : mimetype === DOCX_MIME ? processDocx(filePath, jobId)
+          : processImage(filePath, jobId),
+        timeoutMs,
+        'OCR processing timed out. Try a smaller file or a clearer scan.'
+      );
+    }
 
     const rawText = (ocrResult.text || '').trim();
     if (!rawText) {
@@ -337,7 +391,7 @@ async function runJob(jobId, filePath, mimetype, meta = {}) {
     }
 
     updateJob(jobId, { progress: 95, stage: 'extracting-fields' });
-    const fields = extractFields(rawText);
+    const fields = aiData ? aiExtraction.buildFields(rawText, aiData) : extractFields(rawText);
 
     // Compute file hash for duplicate detection and document identity
     try {
@@ -360,9 +414,12 @@ async function runJob(jobId, filePath, mimetype, meta = {}) {
       language: 'eng',
       processingTimeMs,
       method: ocrResult.method,
+      // 'ai' when Gemini read the document, 'ocr' for Tesseract / text layer (shown on the review screen).
+      extractionEngine: aiData ? 'ai' : 'ocr',
+      aiModel,
       pages: ocrResult.pages,
       warning: ocrResult.confidence < LOW_CONFIDENCE_THRESHOLD
-        ? 'Low OCR confidence — please double-check the extracted data carefully before saving.'
+        ? 'Some text was hard to read — please double-check the extracted data carefully before saving.'
         : null,
       imageQuality: ocrResult.imageQuality || null,
       duplicateWarning,
@@ -380,7 +437,16 @@ async function runJob(jobId, filePath, mimetype, meta = {}) {
     // verbatim) and undiagnosable afterward.
     console.error('❌ OCR job failed:', jobId, err);
     fs.unlink(filePath, () => {});
-    updateJob(jobId, { status: 'error', progress: 100, stage: 'error', error: 'OCR processing failed. Please try again.', tempFilePath: null });
+    const timedOut = err && /timed out/i.test(err.message || '');
+    updateJob(jobId, {
+      status: 'error', progress: 100, stage: 'error', tempFilePath: null,
+      error: timedOut
+        ? 'Reading the document took too long. Try fewer or smaller photos, or upload a PDF instead.'
+        : 'OCR processing failed. Please try again.'
+    });
+  } finally {
+    // Multi-photo originals are embedded in the merged PDF (which is what gets archived) — no longer needed.
+    if (sourceImages) await Promise.all(sourceImages.map((p) => fsp.unlink(p).catch(() => {})));
   }
 }
 
@@ -482,9 +548,9 @@ function startJob(filePathOrPaths, mimetype, meta) {
         updateJob(jobId, { status: 'error', progress: 100, stage: 'error', error: 'Could not combine the selected photos. Please try again.', tempFilePath: null });
         return;
       }
-      // Originals are now embedded in the merged PDF — no longer needed.
-      await Promise.all(filePathOrPaths.map((p) => fsp.unlink(p).catch(() => {})));
-      runJob(jobId, mergedPath, 'application/pdf', meta); // fire-and-forget; progress/result polled via getJob()
+      // The originals are read directly by OCR (faster than re-rendering the merged PDF), then deleted by
+      // runJob() once it finishes; the merged PDF is what gets archived.
+      runJob(jobId, mergedPath, 'application/pdf', meta, filePathOrPaths); // fire-and-forget; progress/result polled via getJob()
     })();
   } else {
     runJob(jobId, filePathOrPaths, mimetype, meta); // fire-and-forget; progress/result polled via getJob()

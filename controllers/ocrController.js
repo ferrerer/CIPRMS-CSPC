@@ -30,7 +30,8 @@ function extract(req, res) {
       // this is purely a display/filename fallback (see docOcrSucceed in documents.ejs), never used to
       // infer the file's real type (archiveToDocumentLibrary infers that from the actual temp file).
       originalName: multiFiles
-        ? (multiFiles.length === 1 ? multiFiles[0].originalname : `Combined Scan (${multiFiles.length} photos).pdf`)
+        // The archived file is always the merged PDF, so even a single photo gets a .pdf name.
+        ? (multiFiles.length === 1 ? multiFiles[0].originalname.replace(/\.(jpe?g|png)$/i, '') + '.pdf' : `Combined Scan (${multiFiles.length} photos).pdf`)
         : singleFile.originalname,
       uploadedBy: (req.session && req.session.user && req.session.user.name) || 'Unknown',
       uploadedByEmail: (req.session && req.session.user && req.session.user.email) || null
