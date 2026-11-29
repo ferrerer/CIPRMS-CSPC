@@ -22,8 +22,10 @@ const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingm
 const INLINE_MIMES = new Set(['application/pdf', 'image/jpeg', 'image/png']);
 // Gemini's inline-data request limit is ~20MB; base64 adds ~33%, so keep the raw file well under that.
 const MAX_INLINE_BYTES = 14 * 1024 * 1024;
-const REQUEST_TIMEOUT_MS = 90 * 1000;
-const DEFAULT_MODEL = 'gemini-2.5-flash';
+const REQUEST_TIMEOUT_MS = 30 * 1000; // normal answers take 3-8s; a hang switches to the backup model after 30s
+// gemini-2.5-flash was retired by Google (404 "no longer available"); gemini-3.8-flash was overloaded/hanging when
+// tested (2026-11-29) while gemini-3.5-flash answered in ~2.5s. Override with GEMINI_EXTRACTION_MODEL if needed.
+const DEFAULT_MODEL = 'gemini-3.5-flash';
 const AI_FIELD_CONFIDENCE = 95; // shown next to AI-filled fields; Gemini itself returns no per-field score
 
 // Same labels classifyDocumentType() produces, so the form's type dropdown matches either engine.
@@ -35,8 +37,17 @@ const DOCUMENT_TYPES = [
 const NATURES = ['Student Exchange', 'Faculty Development', 'Technology Transfer', 'Community Outreach', 'Joint Program', 'Research'];
 const UNITS = ['CCS', 'CILS', 'CETE', 'CNAS', 'CAMS', 'CIRL'];
 
+// Gemini is the default extraction engine for every user whenever GEMINI_API_KEY is set (2026-11-29);
+// AI_EXTRACTION_ENABLED=false is the only way to switch it off (then Tesseract OCR is used).
 function isEnabled() {
-  return process.env.AI_EXTRACTION_ENABLED === 'true' && !!process.env.GEMINI_API_KEY;
+  return process.env.AI_EXTRACTION_ENABLED !== 'false' && !!process.env.GEMINI_API_KEY;
+}
+
+// One line for the server start-up log, so a missing key is obvious.
+function statusLine() {
+  if (process.env.AI_EXTRACTION_ENABLED === 'false') return 'ℹ️  Document extraction: Tesseract OCR (Gemini switched off by AI_EXTRACTION_ENABLED=false).';
+  if (!process.env.GEMINI_API_KEY) return '⚠️  Document extraction: Tesseract OCR — GEMINI_API_KEY is not set, so Gemini cannot be used.';
+  return `✅ Document extraction: Gemini (${modelName()}), Tesseract OCR as fallback.`;
 }
 
 function modelName() {
@@ -91,6 +102,22 @@ async function photoPart(imgPath) {
   return { buf, part: { inline_data: { mime_type: 'image/jpeg', data: buf.toString('base64') } } };
 }
 
+const MIN_PDF_TEXT_LAYER = 200; // same threshold ocrService uses to call a PDF "digitally created"
+async function pdfTextLayer(filePath) {
+  try {
+    const { PDFParse } = require('pdf-parse');
+    const parser = new PDFParse({ data: await fsp.readFile(filePath) });
+    try {
+      const parsed = await parser.getText();
+      return (parsed.pages || []).map((pg) => pg.text || '').join('\n\n').trim();
+    } finally {
+      await parser.destroy();
+    }
+  } catch {
+    return ''; // unreadable text layer → send the PDF itself
+  }
+}
+
 async function buildParts(filePath, mimetype, sourceImages) {
   if (sourceImages && sourceImages.length) {
     const parts = [];
@@ -112,35 +139,72 @@ async function buildParts(filePath, mimetype, sourceImages) {
     return { parts: [{ text: PROMPT + '\n\nDOCUMENT TEXT:\n' + text.slice(0, 200000) }] };
   }
   if (!INLINE_MIMES.has(mimetype)) throw new Error('Unsupported type for AI extraction: ' + mimetype);
-  const stat = await fsp.stat(filePath);
-  // A large single photo is resized instead of skipped.
-  if (stat.size > MAX_INLINE_BYTES && mimetype !== 'application/pdf') {
+  // Speed (2026-11-29): a photo is always resized first — a 5-8MB phone photo otherwise takes seconds just to
+  // upload to Gemini, and 2000px is plenty to read printed text.
+  if (mimetype !== 'application/pdf') {
     const { part } = await photoPart(filePath);
     return { parts: [part, { text: PROMPT }] };
   }
+  // Speed: a digitally created PDF already contains its text — send that instead of the whole file (far less
+  // for Gemini to read). Scanned PDFs (little or no text layer) are still sent as the file itself.
+  const layerText = await pdfTextLayer(filePath);
+  if (layerText.length >= MIN_PDF_TEXT_LAYER) {
+    return { parts: [{ text: PROMPT + '\n\nDOCUMENT TEXT:\n' + layerText.slice(0, 200000) }] };
+  }
+  const stat = await fsp.stat(filePath);
   if (stat.size > MAX_INLINE_BYTES) throw new Error('File too large for AI extraction (' + stat.size + ' bytes)');
   const data = (await fsp.readFile(filePath)).toString('base64');
   return { parts: [{ inline_data: { mime_type: mimetype, data } }, { text: PROMPT }] };
 }
 
+// Busy/temporary Gemini answers (429 rate limit, 500/503 overload) are retried with a short back-off, then the
+// backup model is tried, before giving up and letting the caller fall back to OCR (2026-11-29: the main model
+// answered "503 high demand" during testing). Other errors (bad key, bad request) fail straight away.
+const BACKUP_MODEL = 'gemini-3.5-flash-lite';
+const RETRY_DELAYS_MS = [1500, 4000];
+const isTransient = (status) => status === 429 || status === 500 || status === 503;
+
 async function callGemini(parts) {
+  const models = [...new Set([modelName(), process.env.GEMINI_BACKUP_MODEL || BACKUP_MODEL])];
+  let lastErr = null;
+  for (const model of models) {
+    for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
+      try {
+        return await callGeminiOnce(parts, model);
+      } catch (err) {
+        lastErr = err;
+        // No answer in time, or model unavailable → go straight to the backup model.
+        if (err.name === 'AbortError' || err.status === 404) break;
+        if (!isTransient(err.status)) throw err; // bad key / bad request — not worth retrying
+        if (attempt < RETRY_DELAYS_MS.length) await new Promise((r) => setTimeout(r, RETRY_DELAYS_MS[attempt]));
+      }
+    }
+  }
+  throw lastErr;
+}
+
+async function callGeminiOnce(parts, model) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
-    const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modelName()) + ':generateContent';
+    const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent';
     const res = await fetch(url, {
       method: 'POST',
       signal: controller.signal,
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
       body: JSON.stringify({
         contents: [{ role: 'user', parts }],
-        generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: RESPONSE_SCHEMA }
+        // thinkingLevel 'low' (2026-11-29): reading a document needs no deep reasoning — the model's default
+        // "thinking" spent ~1,400 hidden tokens per page and made extraction ~3.5x slower (9.6s → 2.6s, same result).
+        generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: RESPONSE_SCHEMA, thinkingConfig: { thinkingLevel: 'low' } }
       })
     });
     if (!res.ok) {
       let detail = '';
       try { const body = await res.json(); detail = body && body.error && body.error.message ? ' — ' + body.error.message : ''; } catch { /* ignore */ }
-      throw new Error('Gemini API error ' + res.status + detail);
+      const e = new Error('Gemini API error ' + res.status + ' (' + model + ')' + detail);
+      e.status = res.status;
+      throw e;
     }
     const body = await res.json();
     const cand = body && body.candidates && body.candidates[0];
@@ -233,4 +297,4 @@ function buildFields(text, ai) {
   return f;
 }
 
-module.exports = { isEnabled, modelName, extractDocument, buildFields, AI_FIELD_CONFIDENCE };
+module.exports = { isEnabled, statusLine, modelName, extractDocument, buildFields, AI_FIELD_CONFIDENCE };

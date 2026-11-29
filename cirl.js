@@ -10058,13 +10058,22 @@ app.post('/api/calendarevents', requireStaffAccess, announce('calendar'), async 
 
     // Recipients are only meaningful at creation time — only the users
     // selected here are notified, per the recipient-targeting requirement.
-    // If no recipients are explicitly selected, fall back to notifying every
-    // active user (equivalent to picking "All Users") so an event always
-    // generates in-app notifications and the invite is never silently dropped.
-    const rawRecipients = (Array.isArray(req.body.recipients) && req.body.recipients.length)
-      ? req.body.recipients
-      : ['all'];
-    const participants = await resolveCalendarParticipants(db, rawRecipients);
+    // No recipients selected (2026-11-29 notification scoping fix): the event is INTERNAL — it used to fall back
+    // to "All Users", which notified (and showed the event to) every Partner and College Dean for meetings that
+    // were never theirs. Now only CIRL (Administrator + Staff) is notified/invited, and never the creator about
+    // their own event. "All Users" must be picked explicitly to reach everyone.
+    const pickedRecipients = (Array.isArray(req.body.recipients) && req.body.recipients.length) ? req.body.recipients : null;
+    const rawRecipients = pickedRecipients || [];
+    let participants = await resolveCalendarParticipants(db, pickedRecipients || ['Administrator', 'Staff']);
+    if (!pickedRecipients) {
+      const me = meetingTime.emailKey(req.session.user.email);
+      participants = {
+        ...participants,
+        users: participants.users.filter(u => meetingTime.emailKey(u.email) !== me),
+        emails: participants.emails.filter(e => meetingTime.emailKey(e) !== me),
+        googleEmails: participants.googleEmails.filter(k => k !== me)
+      };
+    }
     const targetEmails = participants.emails;
     // "All Users" (or no recipients picked at all) means the event is public/
     // system-wide — only a genuinely narrowed selection (specific roles
@@ -12930,6 +12939,7 @@ if (require.main === module) {
     console.log(emailService.isConfigured()
       ? '✅ Email notifications configured (MAIL_USER set).'
       : '⚠️  Email notifications NOT configured — set RESEND_API_KEY and MAIL_USER to enable e-mail delivery (see .env.example).');
+    console.log(require('./services/aiExtractionService').statusLine());
     await migrateLegacyPartnerAvatars().catch(err => console.error('⚠️  Partner avatar migration skipped:', err.message));
     await runLifecycleCheck(); // catch up immediately on startup, don't wait for the first interval tick
     setInterval(runLifecycleCheck, LIFECYCLE_CHECK_INTERVAL_MS);
