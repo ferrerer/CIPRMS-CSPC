@@ -60,6 +60,9 @@ router.post('/extract', (req, res) => {
 
 router.get('/status/:jobId', ocrController.status);
 
+// GET /api/ocr/jobs — unsaved background extractions of the signed-in user (2026-11-30).
+router.get('/jobs', ocrController.listMine);
+
 // POST /api/ocr/confirm — permanently archive a completed OCR job to the
 // Document Library after the user explicitly reviews and confirms the upload.
 // No file upload here — just JSON body with jobId and any user-edited fields.

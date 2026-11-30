@@ -651,6 +651,11 @@
         <div id="ocr-error-stage" class="alert alert-danger py-2 px-3 fs-13 mb-0" style="display:none"></div>
       </div>
       <div class="modal-footer border-top bg-light-subtle">
+        <!-- Background extraction (2026-11-30): reading keeps going after this window closes; results wait in the
+             "Background extractions" tray (bottom right) until saved or discarded. -->
+        <span class="fs-12 text-muted me-auto d-none" id="bg-hint"><i class="ri-information-line me-1"></i>You can close this window — reading continues in the background.</span>
+        <button type="button" class="btn btn-soft-danger d-none" id="docDiscardBtn" onclick="docDiscardCurrent()"><i class="ri-delete-bin-line me-1"></i>Discard</button>
+        <button type="button" class="btn btn-soft-primary d-none" id="docBgBtn" data-bs-dismiss="modal"><i class="ri-time-line me-1"></i>Continue in background</button>
         <button type="button" class="btn btn-light" data-bs-dismiss="modal">Close</button>
         <button type="button" class="btn btn-primary px-3" id="saveDocBtn" style="display:none;" onclick="saveDocument()">
             <i class="ri-save-line me-1"></i>Save Edits
@@ -714,17 +719,28 @@
 
 
         var uploadModalEl = document.getElementById('uploadModal');
+        // /documents?review=<jobId> (from the Background extractions tray) opens that extraction directly.
+        var reviewId = new URLSearchParams(window.location.search).get('review');
+        if (reviewId && uploadModalEl) {
+            setTimeout(function () { docOpenBackgroundJob(reviewId); }, 300);
+            history.replaceState(null, '', window.location.pathname);
+        }
         if (uploadModalEl) {
             uploadModalEl.addEventListener('hidden.bs.modal', function () {
-                // If the user closes the modal without saving, discard the temp file.
-                if (currentJobId) {
-                    fetch('/api/ocr/discard', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ jobId: currentJobId })
-                    }).catch(function () {}); // best-effort, fire-and-forget
-                    currentJobId = null;
+                // Background extraction (2026-11-30): closing the window no longer throws the upload away. A file
+                // still being read keeps going; a finished one waits in the Background extractions tray until it
+                // is saved or discarded (Discard button). Only the on-screen polling stops here.
+                if (currentJobId && !docJobClosedOnPurpose) {
+                    showToast('<i class="ri-time-line me-1"></i>' + (docJobFinished
+                        ? 'Saved for later — open it from <strong>Background extractions</strong> (bottom right).'
+                        : 'Still reading in the background — you\'ll be notified when it\'s ready.'));
+                    if (window.CIPRMSBgExtract) CIPRMSBgExtract.refresh();
                 }
+                currentJobId = null;
+                docPollingJobId = null;
+                docJobFinished = false;
+                docJobClosedOnPurpose = false;
+                ['docBgBtn', 'docDiscardBtn', 'bg-hint'].forEach(function (id) { var el = document.getElementById(id); if (el) el.classList.add('d-none'); });
                 document.getElementById('fileInput').value = '';
                 document.getElementById('upload-stage').style.display = 'block';
                 document.getElementById('ocr-stage').style.display = 'none';
@@ -1391,6 +1407,7 @@
         document.getElementById('ocr-stage-heading').textContent = 'Uploading…';
         document.getElementById('ocr-stage-detail').textContent = uploadingDetailText || 'Sending the file to the server.';
 
+        formData.append('background', '1');   // keep running (and saved) even if this window is closed
         var xhr = new XMLHttpRequest();
         xhr.open('POST', '/api/ocr/extract');
         xhr.upload.addEventListener('progress', function (e) {
@@ -1407,6 +1424,7 @@
             }
             // Store the jobId — used by saveDocument() and the modal-close handler.
             currentJobId = data.jobId;
+            docShowBackgroundButtons(true);
             document.getElementById('ocr-stage-heading').textContent = 'Reading the document…';
             document.getElementById('ocr-stage-detail').textContent = 'Extracting text and details. Please wait.';
             document.getElementById('ocr-stage-subtext').textContent = 'Step 2 of 2: Reading the document';
@@ -1514,7 +1532,45 @@
         document.getElementById('ocr-stage-detail').textContent = detail;
     }
 
+    // ── Background extraction helpers (2026-11-30) ───────────────────────────
+    var docPollingJobId = null, docJobFinished = false, docJobClosedOnPurpose = false;
+    function docShowBackgroundButtons(reading) {
+        document.getElementById('docBgBtn').classList.toggle('d-none', !reading);
+        document.getElementById('bg-hint').classList.toggle('d-none', !reading);
+        document.getElementById('docDiscardBtn').classList.toggle('d-none', reading);
+    }
+    // Explicitly throw the upload away (the only way to discard now that closing keeps it).
+    function docDiscardCurrent() {
+        if (!currentJobId) return;
+        var id = currentJobId;
+        fetch('/api/ocr/discard', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jobId: id }) })
+            .catch(function () {})
+            .then(function () {
+                docJobClosedOnPurpose = true;
+                bootstrap.Modal.getInstance(document.getElementById('uploadModal'))?.hide();
+                showToast('<i class="ri-delete-bin-line me-1"></i>Upload discarded — nothing was saved.');
+                if (window.CIPRMSBgExtract) CIPRMSBgExtract.refresh();
+            });
+    }
+    // Open a background extraction (from the tray or a ?review=<jobId> link): result if finished, progress if not.
+    function docOpenBackgroundJob(jobId) {
+        if (!jobId) return;
+        var modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('uploadModal'));
+        document.getElementById('upload-stage').style.display = 'none';
+        document.getElementById('result-stage').style.display = 'none';
+        document.getElementById('ocr-error-stage').style.display = 'none';
+        document.getElementById('ocr-stage').style.display = 'block';
+        document.getElementById('ocr-stage-heading').textContent = 'Opening…';
+        document.getElementById('ocr-stage-detail').textContent = 'Loading the extraction.';
+        modal.show();
+        currentJobId = jobId;
+        pollDocOcrStatus(jobId);
+    }
+    window.docOpenBackgroundJob = docOpenBackgroundJob;
+    window.docDiscardCurrent = docDiscardCurrent;
+
     function pollDocOcrStatus(jobId) {
+        docPollingJobId = jobId;
         fetch('/api/ocr/status/' + jobId)
             .then(function (r) { return r.json(); })
             .then(function (data) {
@@ -1527,14 +1583,19 @@
                     docOcrFail(data.error || 'OCR processing failed.');
                     return;
                 }
+                if (docPollingJobId !== jobId) return;   // window closed — the job keeps running on the server
                 if (data.status === 'done') { docOcrSucceed(data.result, jobId); return; }
-                setTimeout(function () { pollDocOcrStatus(jobId); }, 700);
+                docShowBackgroundButtons(true);
+                setTimeout(function () { if (docPollingJobId === jobId) pollDocOcrStatus(jobId); }, 700);
             })
             .catch(function () { docOcrFail('Lost connection while checking OCR progress.'); });
     }
 
     function docOcrFail(message) {
         document.getElementById('ocr-stage').style.display = 'none';
+        // A failed extraction is not kept: closing the window should not report it as "saved for later".
+        docJobClosedOnPurpose = true;
+        ['docBgBtn', 'bg-hint'].forEach(function (id) { var el = document.getElementById(id); if (el) el.classList.add('d-none'); });
         var box = document.getElementById('ocr-error-stage');
         box.textContent = message;
         box.style.display = 'block';
@@ -1544,6 +1605,8 @@
     function docOcrSucceed(result, jobId) {
         // Store the jobId (NOT a documentId — nothing has been saved yet).
         currentJobId = jobId;
+        docJobFinished = true;
+        docShowBackgroundButtons(false);
         currentDuplicateAcknowledged = false;
         document.getElementById('ocr-stage').style.display = 'none';
         document.getElementById('result-stage').style.display = 'block';
@@ -1897,7 +1960,9 @@
                 }
                 currentJobId = null;
                 currentDuplicateAcknowledged = false;
+                docJobClosedOnPurpose = true;
                 bootstrap.Modal.getInstance(document.getElementById('uploadModal'))?.hide();
+                if (window.CIPRMSBgExtract) CIPRMSBgExtract.refresh();
                 loadDocuments();
                 showToast('<i class="ri-checkbox-circle-line me-1"></i>Document saved to the library successfully.');
             })

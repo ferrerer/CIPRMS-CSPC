@@ -11651,6 +11651,95 @@ app.get('/api/targets', requireStaffAccess, async (req, res) => {
   }
 });
 
+// ── TARGET MONITORING (2026-11-30) — every year's yearly target vs. what was achieved ─────────────────────
+// Reports & Analytics → Target Monitoring. "Achieved" is counted EXACTLY like computeTargetAccomplishment()
+// (a partnership counts toward the year it was signed: startYear, else the year parsed from `start`), so
+// the history can never disagree with the dashboard's Yearly Target card. Years shown: every year that has
+// a yearly target or at least one signed partnership, up to the current year (plus any future year that
+// already has a target). Also returns month-by-month running totals for the two-year comparison chart.
+app.get('/api/targets/history', requireStaffAccess, async (req, res) => {
+  try {
+    const db = getDb();
+    const now = new Date();
+    const thisYear = now.getFullYear();
+    const [partnerships, targets] = await Promise.all([
+      db.collection('partnerships').find({}, { projection: { start: 1, startYear: 1 } }).toArray(),
+      db.collection('targets').find({ type: 'yearly' }).toArray()
+    ]);
+
+    // Signed per year and per month (same date rules as computeTargetAccomplishment).
+    const byYear = new Map();
+    const byYearMonth = new Map();
+    for (const p of partnerships) {
+      if (!p.start) continue;
+      const d = new Date(p.start);
+      if (isNaN(d)) continue;
+      const y = Number(p.startYear) || d.getFullYear();
+      byYear.set(y, (byYear.get(y) || 0) + 1);
+      if (d.getFullYear() === y) {
+        if (!byYearMonth.has(y)) byYearMonth.set(y, new Array(12).fill(0));
+        byYearMonth.get(y)[d.getMonth()] += 1;
+      }
+    }
+
+    // One yearly target per year — if several exist, the most recently updated one wins.
+    const targetByYear = new Map();
+    for (const t of targets) {
+      if (t.active === false) continue;
+      const prev = targetByYear.get(t.year);
+      if (!prev || String(t.updatedAt || t.createdAt || '') > String(prev.updatedAt || prev.createdAt || '')) targetByYear.set(t.year, t);
+    }
+
+    const yearSet = new Set([...byYear.keys()].filter(y => y <= thisYear));
+    for (const y of targetByYear.keys()) yearSet.add(y);
+    if (targetByYear.has(thisYear) || byYear.has(thisYear)) yearSet.add(thisYear);
+    const known = [...yearSet].filter(y => y >= TARGET_YEAR_MIN && y <= TARGET_YEAR_MAX).sort((a, b) => a - b);
+    // Every year in the range (a year with nothing signed shows 0), so "vs. previous year" is always the year before.
+    const years = [];
+    if (known.length) for (let y = known[0]; y <= known[known.length - 1]; y++) years.push(y);
+
+    let prevAchieved = null;
+    const rows = years.map((year) => {
+      const t = targetByYear.get(year) || null;
+      const achieved = byYear.get(year) || 0;
+      const target = t ? t.targetCount : null;
+      const percent = target ? Math.round((achieved / target) * 100) : null;
+      let result;
+      if (!target) result = 'No target';
+      else if (achieved >= target) result = achieved > target ? 'Exceeded' : 'Met';
+      else if (year < thisYear) result = 'Not met';
+      else if (year === thisYear) result = yearlyTargetStatusLabel(t, { current: achieved }, now); // 'On track' / 'Behind pace'
+      else result = 'Upcoming';
+      // Running total per month (cumulative), cut at the current month for this year.
+      const months = byYearMonth.get(year) || new Array(12).fill(0);
+      const lastMonth = year === thisYear ? now.getMonth() : (year > thisYear ? -1 : 11);
+      let run = 0;
+      const cumulative = months.map((n, i) => (i <= lastMonth ? (run += n) : null));
+      const row = {
+        year, target, achieved, percent, result,
+        change: prevAchieved === null ? null : achieved - prevAchieved,
+        targetId: t ? t.id : null, notes: t ? (t.notes || '') : '',
+        cumulative
+      };
+      prevAchieved = achieved;
+      return row;
+    });
+
+    const cur = rows.find(r => r.year === thisYear) || null;
+    res.json({
+      currentYear: thisYear,
+      current: cur ? {
+        year: thisYear, target: cur.target, achieved: cur.achieved, percent: cur.percent, result: cur.result,
+        daysLeft: yearlyTargetDaysLeft(thisYear, now)
+      } : { year: thisYear, target: null, achieved: 0, percent: null, result: 'No target', daysLeft: yearlyTargetDaysLeft(thisYear, now) },
+      years: rows
+    });
+  } catch (err) {
+    console.error('❌ Target history error:', err);
+    res.status(500).json({ error: 'Unable to load the target history right now. Please try again.' });
+  }
+});
+
 app.post('/api/targets', requireStaffAccess, async (req, res) => {
   const { error, value } = validateTargetInput(req.body);
   if (error) return res.status(400).json({ error });
@@ -11743,7 +11832,24 @@ app.delete('/api/targets/:id', requireAdmin, async (req, res) => {
 // way they already have none of the routes above. Real-data generation stays blocked by
 // aiInsightService's own institutional-approval gate regardless of this route's RBAC passing —
 // RBAC answers "who may ask," the gate answers "whether asking may reach Gemini at all."
-const aiInsightsLimiter = makeRateLimiter('Too many AI insight requests. Please wait and try again.');
+// AI request limit (revised 2026-11-30). It used to count EVERY call — including the automatic "is there a saved
+// insight?" check the Dashboard and Reports pages make on each load — at 10 per 15 minutes per network address,
+// so a few page loads (or several people on the same school Wi-Fi) blocked Generate with "Too many AI insight
+// requests". Now: only real AI work counts (Generate / Regenerate on insights and the briefing; every Ask and
+// target suggestion), it is counted per signed-in account (falling back to the address when signed out), and
+// the allowance is 20 per 15 minutes — still a cap on Gemini usage.
+const AI_CACHE_CHECK_PATHS = new Set(['/api/ai-insights', '/api/ai-insights/executive-briefing']);
+const aiInsightsLimiter = makeRateLimiter(
+  'You have made a lot of AI requests in a short time. Please wait a few minutes, then try again.',
+  null,
+  {
+    limit: 20,
+    skip: (req) => AI_CACHE_CHECK_PATHS.has(req.path) && !(req.body && (req.body.generate || req.body.forceRefresh)),
+    keyGenerator: (req) => (req.session && req.session.user && req.session.user.id != null)
+      ? 'ai-user:' + req.session.user.id
+      : 'ai-ip:' + req.ip
+  }
+);
 
 app.post('/api/ai-insights', aiInsightsLimiter, requireStaffAccess, async (req, res) => {
   try {
@@ -11976,6 +12082,17 @@ async function computeDashboardStats(db) {
 const ACHIEVEMENTS_DIR = path.join(__dirname, 'uploads', 'achievements');
 if (!fs.existsSync(ACHIEVEMENTS_DIR)) fs.mkdirSync(ACHIEVEMENTS_DIR, { recursive: true });
 const ACHIEVEMENT_CATEGORIES = ['QS Ranking', 'TUV Certification', 'PQA', 'Accreditation', 'Ranking', 'Award', 'Other'];
+// Optional Google Drive (or any https) link for an achievement (2026-11-30). Empty is fine; anything else must be
+// a real https URL. Returns { value } or { error }.
+function parseAchievementDriveLink(raw) {
+  const v = String(raw || '').trim();
+  if (!v) return { value: '' };
+  if (v.length > 1000) return { error: 'The Google Drive link is too long.' };
+  let u;
+  try { u = new URL(v); } catch { return { error: 'The Google Drive link is not a valid link (it should start with https://).' }; }
+  if (u.protocol !== 'https:') return { error: 'The Google Drive link must start with https://.' };
+  return { value: u.toString() };
+}
 
 // Shared by POST/PATCH: moves the just-uploaded temp file to its permanent local path (same rename-with-
 // cross-device-fallback pattern as documentLibraryService.archiveToDocumentLibrary()), then kicks off the
@@ -12044,6 +12161,124 @@ async function retireAchievementDocument(db, achievement, newDocumentId) {
   await db.collection('documents').updateOne({ id: achievement.documentId }, { $set: setFields });
 }
 
+// ── ACCREDITATION MONITORING (2026-11-30, panel: "Display of international accreditation undertakings for
+// monitoring purposes") ────────────────────────────────────────────────────────────────────────────────────
+// One record per accreditation undertaking — planned, in progress, granted, or lapsed — so CIRL can follow
+// each from application to expiry. Kept separate from Institutional Achievements (those are finished results).
+// The shown status is computed: an "Accredited" record whose valid-until date has passed shows as Expired,
+// and one ending within 90 days as Expiring Soon (same 90-day window as partnerships).
+const ACCREDITATION_STATUSES = ['Planned', 'Applied', 'Under Assessment', 'Accredited', 'Not Granted', 'Withdrawn'];
+const ACCREDITATION_SCOPES = ['International', 'Local'];
+const ACCREDITATION_EXPIRING_DAYS = 90;
+
+function accreditationView(a, now = new Date()) {
+  let daysLeft = null;
+  if (a.validUntil) {
+    const end = new Date(String(a.validUntil).slice(0, 10) + 'T23:59:59');
+    if (!isNaN(end)) daysLeft = Math.ceil((end - now) / 86400000);
+  }
+  let displayStatus = a.status;
+  if (a.status === 'Accredited' && daysLeft !== null) {
+    if (daysLeft < 0) displayStatus = 'Expired';
+    else if (daysLeft <= ACCREDITATION_EXPIRING_DAYS) displayStatus = 'Expiring Soon';
+  }
+  return { ...a, daysLeft, displayStatus };
+}
+
+function validateAccreditationInput(body) {
+  const str = (v, max) => String(v == null ? '' : v).trim().slice(0, max);
+  const isoDate = (v) => { const t = str(v, 10); return /^\d{4}-\d{2}-\d{2}$/.test(t) && !isNaN(new Date(t)) ? t : ''; };
+  const value = {
+    body: str(body.body, 200),
+    program: str(body.program, 300),
+    unit: str(body.unit, 100),
+    scope: ACCREDITATION_SCOPES.includes(body.scope) ? body.scope : 'International',
+    level: str(body.level, 200),
+    status: str(body.status, 40),
+    appliedDate: isoDate(body.appliedDate),
+    grantedDate: isoDate(body.grantedDate),
+    validUntil: isoDate(body.validUntil),
+    nextStep: str(body.nextStep, 300),
+    notes: str(body.notes, 2000),
+    link: str(body.link, 1000)
+  };
+  if (!value.body) return { error: 'Enter the accrediting body (e.g. AUN-QA).' };
+  if (!value.program) return { error: 'Enter what is being accredited (program, unit or the whole institution).' };
+  if (!ACCREDITATION_STATUSES.includes(value.status)) return { error: 'Choose a status.' };
+  if (value.link) {
+    try { const u = new URL(value.link); if (u.protocol !== 'https:') return { error: 'The link must start with https://.' }; value.link = u.toString(); }
+    catch { return { error: 'The link is not valid (it should start with https://).' }; }
+  }
+  if (value.status === 'Accredited' && !value.validUntil) return { error: 'Enter the "Valid until" date for an accredited record.' };
+  return { value };
+}
+
+app.get('/api/accreditations', requireStaffAccess, async (req, res) => {
+  try {
+    const db = getDb();
+    const rows = await db.collection('accreditations').find({}).sort({ validUntil: 1, createdAt: -1 }).toArray();
+    const now = new Date();
+    res.json(rows.map((a) => accreditationView(a, now)));
+  } catch (err) {
+    console.error('❌ Accreditations list error:', err);
+    res.status(500).json({ error: 'Unable to load accreditations right now. Please try again.' });
+  }
+});
+
+app.post('/api/accreditations', requireStaffAccess, async (req, res) => {
+  const { error, value } = validateAccreditationInput(req.body || {});
+  if (error) return res.status(400).json({ error });
+  try {
+    const db = getDb();
+    const now = new Date().toISOString();
+    const entry = await insertWithNextId(db.collection('accreditations'), (id) => ({
+      id, ...value, createdAt: now, updatedAt: now,
+      createdBy: req.session.user.name, createdByEmail: req.session.user.email
+    }));
+    await logActivity(db, req.session.user, 'ADD', `Accreditation added: ${value.body} — ${value.program} (${value.status})`, { category: 'Accreditation', status: 'success' });
+    res.json({ success: true, accreditation: accreditationView(entry) });
+  } catch (err) {
+    console.error('❌ Accreditation create error:', err);
+    res.status(500).json({ error: 'Unable to save the accreditation right now. Please try again.' });
+  }
+});
+
+app.patch('/api/accreditations/:id', requireStaffAccess, async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (!Number.isInteger(id)) return res.status(400).json({ error: 'Invalid accreditation id.' });
+  const { error, value } = validateAccreditationInput(req.body || {});
+  if (error) return res.status(400).json({ error });
+  try {
+    const db = getDb();
+    const existing = await db.collection('accreditations').findOne({ id });
+    if (!existing) return res.status(404).json({ error: 'Accreditation not found.' });
+    const patch = { ...value, updatedAt: new Date().toISOString(), updatedBy: req.session.user.name, updatedByEmail: req.session.user.email };
+    await db.collection('accreditations').updateOne({ id }, { $set: patch });
+    const statusNote = existing.status !== value.status ? ` (status: ${existing.status} → ${value.status})` : '';
+    await logActivity(db, req.session.user, 'EDIT', `Accreditation updated: ${value.body} — ${value.program}${statusNote}`, { category: 'Accreditation', status: 'success' });
+    res.json({ success: true, accreditation: accreditationView({ ...existing, ...patch }) });
+  } catch (err) {
+    console.error('❌ Accreditation update error:', err);
+    res.status(500).json({ error: 'Unable to update the accreditation right now. Please try again.' });
+  }
+});
+
+app.delete('/api/accreditations/:id', requireAdmin, async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (!Number.isInteger(id)) return res.status(400).json({ error: 'Invalid accreditation id.' });
+  try {
+    const db = getDb();
+    const existing = await db.collection('accreditations').findOne({ id });
+    if (!existing) return res.status(404).json({ error: 'Accreditation not found.' });
+    await db.collection('accreditations').deleteOne({ id });
+    await logActivity(db, req.session.user, 'DELETE', `Accreditation deleted: ${existing.body} — ${existing.program}`, { category: 'Accreditation', status: 'success' });
+    res.json({ success: true });
+  } catch (err) {
+    console.error('❌ Accreditation delete error:', err);
+    res.status(500).json({ error: 'Unable to delete the accreditation right now. Please try again.' });
+  }
+});
+
 app.get('/api/achievements', requireStaffAccess, async (req, res) => {
   try {
     const db = getDb();
@@ -12070,6 +12305,11 @@ app.post('/api/achievements', requireStaffAccess, (req, res) => {
     const description = (req.body.description || '').trim().slice(0, 4000);
     const organization = (req.body.organization || '').trim().slice(0, 300);
     const dateAchieved = (req.body.dateAchieved || '').trim();
+    const drive = parseAchievementDriveLink(req.body.driveLink);
+    if (drive.error) {
+      if (req.file) fs.unlink(req.file.path, () => {});
+      return res.status(400).json({ error: drive.error });
+    }
     if (!title) {
       if (req.file) fs.unlink(req.file.path, () => {});
       return res.status(400).json({ error: 'An achievement title is required.' });
@@ -12091,6 +12331,7 @@ app.post('/api/achievements', requireStaffAccess, (req, res) => {
         description,
         organization,
         dateAchieved,
+        driveLink: drive.value,
         ...fileFields,
         createdBy: req.session.user.name,
         createdByEmail: req.session.user.email,
@@ -12175,6 +12416,11 @@ app.patch('/api/achievements/:id', requireStaffAccess, (req, res) => {
     try {
       const db = getDb();
       const existing = await db.collection('achievements').findOne({ id });
+      const driveForPatch = parseAchievementDriveLink(req.body.driveLink);
+      if (driveForPatch.error) {
+        if (req.file) fs.unlink(req.file.path, () => {});
+        return res.status(400).json({ error: driveForPatch.error });
+      }
       if (!existing) {
         if (req.file) fs.unlink(req.file.path, () => {});
         return res.status(404).json({ error: 'Achievement not found.' });
@@ -12185,6 +12431,7 @@ app.patch('/api/achievements/:id', requireStaffAccess, (req, res) => {
         description: (req.body.description || '').trim().slice(0, 4000),
         organization: (req.body.organization || '').trim().slice(0, 300),
         dateAchieved: (req.body.dateAchieved || '').trim(),
+        driveLink: driveForPatch.value,
         updatedAt: new Date().toISOString(),
         updatedBy: req.session.user.name,
         updatedByEmail: req.session.user.email

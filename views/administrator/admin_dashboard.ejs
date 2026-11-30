@@ -68,6 +68,17 @@
             display: flex; flex-direction: column; transition: box-shadow .15s ease-in-out; overflow: hidden;
         }
         .ach-card:hover { box-shadow: 0 4px 14px rgba(0,0,0,.08); }
+        .ach-card-clickable { cursor: pointer; }
+        .ach-cat-badge { font-size: .8rem; font-weight: 600; padding: .35rem .7rem; border-radius: .4rem; }
+        /* Achievement preview window (2026-11-30) */
+        .achp-stage { background: #2b3040; border-radius: .5rem; min-height: 420px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+        .achp-stage img { max-width: 100%; max-height: 70vh; object-fit: contain; display: block; }
+        .achp-stage iframe { width: 100%; height: 70vh; min-height: 420px; border: 0; background: #fff; }
+        .achp-empty { color: rgba(255,255,255,.65); text-align: center; padding: 2rem; }
+        .achp-empty i { font-size: 2.4rem; display: block; margin-bottom: .5rem; }
+        .achp-label { font-size: .6875rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: #878a99; margin-bottom: .2rem; }
+        #achPreviewModal { z-index: 1065; background: rgba(15, 23, 42, .45); }  /* above the "See more" list window */
+        .achp-desc { white-space: pre-wrap; word-break: break-word; font-size: .85rem; border: 1px solid var(--vz-border-color, #e9ebec); border-radius: .4rem; padding: .5rem .7rem; max-height: 240px; overflow: auto; }
         .ach-card-image {
             width: 100%; height: 140px; object-fit: contain; background: #f3f4fa;
             border-bottom: 1px solid var(--vz-border-color, #e9ebec); padding: .5rem;
@@ -345,6 +356,7 @@
                                                                     class="btn btn-link text-info p-0 fw-medium"
                                                                     onclick="openTargetModal()">Set Target <i
                                                                         class="ri-arrow-right-line align-middle ms-1"></i></button>
+                                                                <span class="mx-2 text-muted">·</span><a href="<%= (typeof user !== 'undefined' && user && user.role === 'Staff') ? '/staff/reports' : '/reports' %>?tab=targets" class="btn btn-link text-primary p-0 fw-medium fs-13">View all years <i class="ri-arrow-right-line align-middle ms-1"></i></a>
                                                             <% } else { %>
                                                                 <p class="text-muted fs-14 mb-2">
                                                                     <%= yearlyTargetProgress.current %> of
@@ -388,6 +400,8 @@
                                                                         onclick="getTargetAiSuggestion(this)"><i
                                                                             class="ri-sparkling-2-line align-middle me-1"></i>Get
                                                                         AI suggestion</button>
+                                                                    <!-- Target Monitoring (2026-11-30): every year's target vs. achieved, in Reports & Analytics. -->
+                                                                    <a href="<%= (typeof user !== 'undefined' && user && user.role === 'Staff') ? '/staff/reports' : '/reports' %>?tab=targets" class="btn btn-link text-primary p-0 fw-medium fs-13">View all years <i class="ri-arrow-right-line align-middle ms-1"></i></a>
                                                                 </div>
                                                             <% } %>
                                                         </div>
@@ -644,9 +658,8 @@
                                                                 <tr>
                                                                     <td><span class="fw-medium"><%= p.inst ||
                                                                                 p.institution || '—' %></span></td>
-                                                                    <td><span
-                                                                            class="badge <%= p.type === 'MOU' ? 'bg-info-subtle text-info' : 'bg-primary-subtle text-primary' %>"><%=
-                                                                                p.type || '—' %></span></td>
+                                                                    <%# Type as plain text, same format as the Requests tables (2026-11-30; was a coloured MOA/MOU badge). %>
+                                                                    <td><span class="fs-13"><%= p.type || '—' %></span></td>
                                                                     <td><%= p.country || '—' %></td>
                                                                     <td><%= fmtDate %></td>
                                                                     <td><span
@@ -795,6 +808,11 @@
                             <textarea class="form-control" id="ach-f-desc" rows="3" maxlength="4000"></textarea>
                         </div>
                         <div class="col-12">
+                            <label class="form-label" for="ach-f-drive"><i class="ri-google-line me-1"></i>Google Drive link <span class="text-muted fw-normal">(optional)</span></label>
+                            <input type="url" class="form-control" id="ach-f-drive" maxlength="1000" inputmode="url" autocomplete="off">
+                            <div class="form-text">Link to a Drive file or folder with more photos or documents. It is previewed when the achievement is opened.</div>
+                        </div>
+                        <div class="col-12">
                             <label class="form-label" for="ach-f-file">Supporting Image / Certificate / Document</label>
                             <input type="file" class="form-control" id="ach-f-file" accept=".pdf,.jpg,.jpeg,.png,.docx">
                             <div class="form-text">PDF, JPG, PNG, or DOCX — max 10MB.</div>
@@ -865,7 +883,37 @@
         </div>
     </div>
 
-    <!-- JAVASCRIPT -->
+    
+    <!-- Achievement preview (2026-11-30): opened by clicking an achievement card. -->
+    <div class="modal fade" id="achPreviewModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-xl">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title d-flex align-items-center gap-2 min-w-0"><i class="ri-trophy-line text-warning"></i><span class="text-truncate" id="achp-title">Achievement</span></h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row g-3">
+                        <div class="col-lg-8"><div class="achp-stage" id="achp-stage"></div></div>
+                        <div class="col-lg-4">
+                            <div class="mb-3" id="achp-badge"></div>
+                            <div class="mb-3"><div class="achp-label">Organization</div><div class="fw-medium" id="achp-org">—</div></div>
+                            <div class="mb-3"><div class="achp-label">Date achieved</div><div class="fw-medium" id="achp-date">—</div></div>
+                            <div class="mb-3"><div class="achp-label">Description</div><div class="achp-desc" id="achp-desc">—</div></div>
+                            <div class="mb-3" id="achp-file-row"><div class="achp-label">File</div><div class="fs-13 text-break" id="achp-file">—</div></div>
+                            <div class="mb-0"><div class="achp-label">Google Drive link</div><div class="fs-13 text-break" id="achp-drive">—</div></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <a class="btn btn-soft-secondary" id="achp-open" href="#" target="_blank" rel="noopener"><i class="ri-external-link-line me-1"></i>Open in new tab</a>
+                    <button type="button" class="btn btn-soft-primary" id="achp-edit"><i class="ri-edit-line me-1"></i>Edit</button>
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
+<!-- JAVASCRIPT -->
     <script src="/velzon/assets/libs/bootstrap/js/bootstrap.bundle.min.js"></script>
     <script src="/velzon/assets/libs/simplebar/simplebar.min.js"></script>
     <script src="/velzon/assets/libs/node-waves/waves.min.js"></script>
@@ -1100,6 +1148,8 @@
             map.flyTo([lat, lng], zoom, { duration: 1.2 });
         }
 
+
+
         // ── Country → ISO2 code, for the flag emoji in "Top Partner Countries" ──
         // Rendered as native Unicode flag emoji rather than an <img> pointed at
         // an external CDN (flagcdn.com) — that's what silently broke before:
@@ -1118,7 +1168,11 @@
             'Russia': 'ru', 'Russian Federation': 'ru', 'Switzerland': 'ch', 'Sweden': 'se', 'Norway': 'no',
             'Denmark': 'dk', 'Finland': 'fi', 'Belgium': 'be', 'Austria': 'at', 'Ireland': 'ie',
             'Portugal': 'pt', 'Poland': 'pl', 'United Arab Emirates': 'ae', 'UAE': 'ae',
-            'Saudi Arabia': 'sa', 'Turkey': 'tr', 'Egypt': 'eg', 'South Africa': 'za'
+            'Saudi Arabia': 'sa', 'Turkey': 'tr', 'Egypt': 'eg', 'South Africa': 'za',
+            // Common alternative spellings the browser's own names don't use (2026-11-30)
+            'Viet Nam': 'vn', 'Republic of Korea': 'kr', 'Korea, Republic of': 'kr', 'Lao PDR': 'la', 'Laos': 'la',
+            'Brunei Darussalam': 'bn', 'Türkiye': 'tr', 'Czech Republic': 'cz', 'Timor-Leste': 'tl', 'East Timor': 'tl',
+            'Burma': 'mm', 'Republic of China': 'tw', "People's Republic of China": 'cn'
         };
 
         // Lookups derived from COUNTRY_CODE. The FIRST name listed for a code is the one shown for it ("United Kingdom",
@@ -1131,12 +1185,40 @@
             NAME_TO_CODE[name.toLowerCase()] = code;
         });
 
+        // Every other country (2026-11-30): the short table above missed many (e.g. Bangladesh, Cambodia, Ukraine
+        // showed a globe instead of a flag). The browser's own Intl.DisplayNames knows the English name of every
+        // ISO region code, so a full name → code map is built from it once — no extra data file to maintain.
+        let ALL_REGION_NAMES = null;
+        function allRegionNameToCode() {
+            if (ALL_REGION_NAMES) return ALL_REGION_NAMES;
+            ALL_REGION_NAMES = {};
+            try {
+                const dn = new Intl.DisplayNames(['en'], { type: 'region' });
+                const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+                for (const a of A) for (const b of A) {
+                    const code = a + b;
+                    let name;
+                    try { name = dn.of(code); } catch (e) { continue; }
+                    if (name && name !== code) ALL_REGION_NAMES[name.toLowerCase()] = code.toLowerCase();
+                }
+            } catch (e) { /* very old browser — keep the short table only */ }
+            return ALL_REGION_NAMES;
+        }
+
+        // English name for an ISO2 code from the browser (e.g. "bd" → "Bangladesh"); null if unknown.
+        function countryNameForCode(code) {
+            try {
+                const n = new Intl.DisplayNames(['en'], { type: 'region' }).of(String(code).toUpperCase());
+                return n && n.toUpperCase() !== String(code).toUpperCase() ? n : null;
+            } catch (e) { return null; }
+        }
+
         // The ISO2 code for a country as typed in a record, or null when it is not one we can identify.
         function countryCodeOf(raw) {
             const t = String(raw || '').replace(/\s+/g, ' ').trim().toLowerCase();
             if (!t) return null;
-            if (/^[a-z]{2}$/.test(t)) return CODE_DISPLAY[t] ? t : null;
-            return NAME_TO_CODE[t] || null;
+            if (/^[a-z]{2}$/.test(t)) return (CODE_DISPLAY[t] || Object.values(allRegionNameToCode()).includes(t)) ? t : null;
+            return NAME_TO_CODE[t] || allRegionNameToCode()[t] || null;
         }
 
         function countryToFlagEmoji(country) {
@@ -1162,7 +1244,9 @@
             return [...groups.values()].map(g => {
                 // shown name: the canonical one for a known code, else the spelling used most often on the records
                 const common = [...g.spellings.entries()].sort((x, y) => y[1] - x[1] || (/^[A-Z]/.test(y[0]) - /^[A-Z]/.test(x[0])) || x[0].localeCompare(y[0]))[0][0];
-                return { country: g.code ? CODE_DISPLAY[g.code] : common, code: g.code, count: g.count };
+                // Name for a code: the short table's name, else the browser's English name (e.g. "Bangladesh"),
+                // else the spelling on the records — never undefined (that broke sorting and left "Loading…").
+                return { country: (g.code && (CODE_DISPLAY[g.code] || countryNameForCode(g.code))) || common, code: g.code, count: g.count };
             }).sort((x, y) => y.count - x.count || x.country.localeCompare(y.country));
         }
 
@@ -1924,10 +2008,11 @@
             'Accreditation': 'bg-warning-subtle text-warning',
             'Ranking': 'bg-primary-subtle text-primary',
             'Award': 'bg-danger-subtle text-danger',
-            'Other': 'bg-secondary-subtle text-secondary'
+            'Other': 'bg-light text-muted border'   // plain, same as the Document Library's "Other" nature (2026-11-30)
         };
         function achCategoryBadge(cat) {
-            return '<span class="badge ' + (ACH_CATEGORY_BADGE[cat] || 'bg-secondary-subtle text-secondary') + '">' + esc(cat || 'Other') + '</span>';
+            // Bigger, easier-to-read category label (2026-11-30).
+            return '<span class="badge ach-cat-badge ' + (ACH_CATEGORY_BADGE[cat] || 'bg-light text-muted border') + '">' + esc(cat || 'Other') + '</span>';
         }
         function achFmtDate(iso) {
             if (!iso) return '';
@@ -1954,13 +2039,16 @@
         // Shared by achRenderSection() (dashboard, capped) and achRenderList() (the "see more" modal,
         // unlimited) — one card template, two callers, each wrapping it in their own grid column class.
         function achCardHtml(a) {
-            var fileHtml = a.fileLink
+            var fileHtml = (a.fileLink
                 ? '<a class="btn btn-sm btn-soft-secondary" href="' + a.fileLink + '" target="_blank" rel="noopener"><i class="' + achFileIcon(a.fileType) + ' me-1"></i>View File</a>'
-                : '';
+                : '') + (a.driveLink
+                ? '<a class="btn btn-sm btn-soft-success" href="' + esc(a.driveLink) + '" target="_blank" rel="noopener" title="Open the Google Drive link"><i class="ri-google-line me-1"></i>Drive</a>'
+                : '');
             var imageHtml = a.fileLink && achIsImage(a.fileType)
                 ? '<img class="ach-card-image" src="' + a.fileLink + '" alt="" onerror="achImgError(this)">'
                 : '<div class="ach-card-image-placeholder"><i class="' + (a.fileLink ? achFileIcon(a.fileType) : 'ri-trophy-line') + '"></i></div>';
-            return '<div class="ach-card">' +
+            // Clicking the card (anywhere except its buttons/links) opens the preview window (2026-11-30).
+            return '<div class="ach-card ach-card-clickable" onclick="achPreviewFromCard(event, ' + a.id + ')" title="Click to preview">' +
                     imageHtml +
                     '<div class="ach-card-body">' +
                         '<div class="mb-2">' + achCategoryBadge(a.category) + '</div>' +
@@ -1978,6 +2066,72 @@
                     '</div>' +
                 '</div>';
         }
+
+
+        // ── Achievement preview (2026-11-30) ──────────────────────────────────────
+        // Shows the uploaded file (image or PDF inline; Word can't be shown inline). With no uploaded file, a
+        // Google Drive link in the description is previewed instead (file → Drive's own preview, folder →
+        // Drive's folder view; works when the link is shared with the viewer).
+        function achDriveEmbedUrl(text) {
+            var m = String(text || '').match(/https:\/\/drive\.google\.com\/[^\s"'<>]+/);
+            if (!m) return null;
+            var url = m[0];
+            var f = url.match(/\/file\/d\/([\w-]+)/);
+            if (f) return { kind: 'file', src: 'https://drive.google.com/file/d/' + f[1] + '/preview', href: url };
+            var d = url.match(/\/folders\/([\w-]+)/);
+            if (d) return { kind: 'folder', src: 'https://drive.google.com/embeddedfolderview?id=' + d[1] + '#grid', href: url };
+            return { kind: 'link', src: null, href: url };
+        }
+        function achLinkify(text) {
+            return esc(text).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
+        }
+        function achPreviewFromCard(ev, id) {
+            if (ev && ev.target && ev.target.closest && ev.target.closest('a, button')) return; // let the card's own buttons work
+            achOpenPreview(id);
+        }
+        function achOpenPreview(id) {
+            var a = ACH_ALL.filter(function (x) { return x.id === id; })[0];
+            if (!a) return;
+            document.getElementById('achp-title').textContent = a.title || 'Achievement';
+            document.getElementById('achp-badge').innerHTML = achCategoryBadge(a.category);
+            document.getElementById('achp-org').innerHTML = a.organization ? esc(a.organization) : '<span class="text-muted">No organization specified</span>';
+            document.getElementById('achp-date').textContent = a.dateAchieved ? achFmtDate(a.dateAchieved) : '—';
+            document.getElementById('achp-desc').innerHTML = a.description ? achLinkify(a.description) : '<span class="text-muted">No description provided.</span>';
+
+            var stage = document.getElementById('achp-stage'), openBtn = document.getElementById('achp-open');
+            var fileName = a.originalFilename || (a.fileLink ? a.fileLink.split('/').pop() : '');
+            document.getElementById('achp-file').innerHTML = a.fileLink
+                ? '<i class="' + achFileIcon(a.fileType) + ' me-1"></i>' + esc(fileName)
+                : '<span class="text-muted">No file uploaded</span>';
+            var drive = !a.fileLink ? (achDriveEmbedUrl(a.driveLink) || achDriveEmbedUrl(a.description)) : null;
+            document.getElementById('achp-drive').innerHTML = a.driveLink
+                ? '<a href="' + esc(a.driveLink) + '" target="_blank" rel="noopener"><i class="ri-google-line me-1"></i>Open Google Drive link</a>'
+                : '<span class="text-muted">None</span>';
+
+            if (a.fileLink && achIsImage(a.fileType)) {
+                stage.innerHTML = '<img src="' + a.fileLink + '" alt="">';
+                stage.querySelector('img').onerror = function () { stage.innerHTML = '<div class="achp-empty"><i class="ri-image-line"></i>The image could not be loaded.</div>'; };
+            } else if (a.fileLink && a.fileType === 'application/pdf') {
+                stage.innerHTML = '<iframe src="' + a.fileLink + '" title="Preview"></iframe>';
+            } else if (a.fileLink && a.fileType === ACH_DOCX_MIME) {
+                stage.innerHTML = '<div class="achp-empty"><i class="ri-file-word-2-line"></i>Word documents can\'t be shown here.<br>Use <strong>Open in new tab</strong> to download it.</div>';
+            } else if (a.fileLink) {
+                stage.innerHTML = '<iframe src="' + a.fileLink + '" title="Preview"></iframe>';
+            } else if (drive && drive.src) {
+                stage.innerHTML = '<iframe src="' + drive.src + '" title="Google Drive preview" allow="autoplay"></iframe>';
+            } else {
+                stage.innerHTML = '<div class="achp-empty"><i class="ri-trophy-line"></i>No file to preview for this achievement.</div>';
+            }
+            var openHref = a.fileLink || a.driveLink || (drive ? drive.href : '');
+            openBtn.style.display = openHref ? '' : 'none';
+            if (openHref) openBtn.href = openHref;
+            document.getElementById('achp-edit').onclick = function () {
+                bootstrap.Modal.getInstance(document.getElementById('achPreviewModal')).hide();
+                achOpenForm(a.id);
+            };
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('achPreviewModal')).show();
+        }
+        window.achPreviewFromCard = achPreviewFromCard; window.achOpenPreview = achOpenPreview;
 
         function achFilteredRows() {
             return ACH_ACTIVE_FILTER === 'all' ? ACH_ALL : ACH_ALL.filter(function (a) { return a.category === ACH_ACTIVE_FILTER; });
@@ -2053,7 +2207,7 @@
             document.getElementById('ach-f-category').value = '';
             document.getElementById('ach-f-org').value = '';
             document.getElementById('ach-f-date').value = '';
-            document.getElementById('ach-f-desc').value = '';
+            document.getElementById('ach-f-desc').value = ''; document.getElementById('ach-f-drive').value = '';
             document.getElementById('ach-f-file').value = '';
             document.getElementById('ach-f-current-file').style.display = 'none';
             document.getElementById('ach-f-current-file').innerHTML = '';
@@ -2074,6 +2228,7 @@
                 document.getElementById('ach-f-org').value = a.organization || '';
                 document.getElementById('ach-f-date').value = a.dateAchieved || '';
                 document.getElementById('ach-f-desc').value = a.description || '';
+                document.getElementById('ach-f-drive').value = a.driveLink || '';
                 if (a.fileLink) {
                     var cur = document.getElementById('ach-f-current-file');
                     cur.style.display = '';
@@ -2124,6 +2279,7 @@
             fd.append('organization', document.getElementById('ach-f-org').value.trim());
             fd.append('dateAchieved', document.getElementById('ach-f-date').value);
             fd.append('description', document.getElementById('ach-f-desc').value.trim());
+            fd.append('driveLink', document.getElementById('ach-f-drive').value.trim());
             var fileInput = document.getElementById('ach-f-file');
             if (fileInput.files.length) fd.append('file', fileInput.files[0]);
             else if (ACH_REMOVE_FILE) fd.append('removeFile', '1');

@@ -192,6 +192,12 @@
                                                         (DSS)
                                                     </a>
                                                 </li>
+                                                <li class="nav-item">
+                                                    <a class="nav-link" id="tab-targets" href="#"
+                                                        onclick="switchTab('targets');return false;">
+                                                        <i class="ri-flag-2-line me-1"></i> Target Monitoring
+                                                    </a>
+                                                </li>
                                             </ul>
                                         </div>
                                     </div>
@@ -757,6 +763,7 @@
                                                             <option value="Report">Report</option>
                                                             <option value="Analytics">Analytics</option>
                                                             <option value="Achievement">Achievement</option>
+                                                            <option value="Accreditation">Accreditation</option>
                                                             <option value="Target">Target</option>
                                                             <option value="Calendar">Calendar</option>
                                                             <option value="Security">Security</option>
@@ -999,6 +1006,90 @@
                                 </div>
                             </div><!-- end content-insights -->
 
+                            <!-- ── TARGET MONITORING TAB (2026-11-30) ──
+                                 Every year's yearly target vs. partnerships achieved (signed that year), this year's
+                                 progress, and a two-year comparison. Data: GET /api/targets/history. Targets are set or
+                                 edited here through the existing /api/targets routes. -->
+                            <div id="content-targets" style="display:none;">
+                                <style>
+                                    .tm-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: .75rem; }
+                                    .tm-tile { display: flex; align-items: center; gap: .7rem; padding: .85rem 1rem; border: 1px solid var(--vz-border-color, #e9ebec); border-radius: .6rem; background: var(--vz-card-bg, #fff); }
+                                    .tm-ico { width: 40px; height: 40px; border-radius: .55rem; display: inline-flex; align-items: center; justify-content: center; font-size: 1.2rem; flex-shrink: 0; }
+                                    .tm-num { font-size: 1.35rem; font-weight: 700; line-height: 1.1; }
+                                    .tm-lbl { font-size: .72rem; text-transform: uppercase; letter-spacing: .03em; color: var(--vz-secondary-color, #878a99); }
+                                    .tm-table thead th { font-size: .72rem; text-transform: uppercase; letter-spacing: .03em; color: var(--vz-secondary-color, #878a99); background: var(--vz-light, #f3f6f9); border-bottom: 0; }
+                                    .tm-table td { vertical-align: middle; font-size: .85rem; }
+                                    .tm-pct { display: flex; align-items: center; gap: .5rem; min-width: 140px; }
+                                    .tm-pct .progress { flex: 1 1 auto; height: 7px; }
+                                    .tm-pct span { min-width: 46px; text-align: right; font-weight: 600; }
+                                    .tm-cmp { border: 1px solid var(--vz-border-color, #e9ebec); border-radius: .6rem; padding: .85rem 1rem; height: 100%; }
+                                    .tm-cmp-year { font-size: 1.1rem; font-weight: 700; }
+                                    .tm-cmp-row { display: flex; justify-content: space-between; font-size: .85rem; padding: .2rem 0; }
+                                    .tm-current-row { background: var(--vz-primary-bg-subtle, #e2e5ed) !important; }
+                                </style>
+                                <div class="card">
+                                    <div class="card-header border-0 d-flex align-items-center flex-wrap gap-2">
+                                        <div class="flex-grow-1">
+                                            <h4 class="card-title mb-0"><i class="ri-flag-2-line text-primary me-1"></i>Target Monitoring</h4>
+                                            <p class="fs-12 text-muted mb-0 mt-1">Yearly partnership targets vs. partnerships actually signed each year. A partnership counts toward the year it was signed.</p>
+                                        </div>
+                                        <div class="d-flex gap-2">
+                                            <button type="button" class="btn btn-sm btn-soft-secondary" onclick="tmLoad(true)"><i class="ri-refresh-line me-1"></i>Refresh</button>
+                                            <button type="button" class="btn btn-sm btn-soft-success" onclick="tmExportCsv()"><i class="ri-file-excel-2-line me-1"></i>Export (Excel)</button>
+                                        </div>
+                                    </div>
+                                    <div class="card-body pt-0">
+                                        <div id="tm-loading" class="text-muted fs-13 py-3"><span class="spinner-border spinner-border-sm me-2"></span>Loading target history…</div>
+                                        <div id="tm-error" class="alert alert-danger d-none"></div>
+                                        <div id="tm-body" class="d-none">
+                                            <!-- This year -->
+                                            <h6 class="text-uppercase fs-11 fw-semibold text-muted mb-2"><span id="tm-cur-year"></span> — this year</h6>
+                                            <div class="tm-tiles mb-4" id="tm-tiles"></div>
+
+                                            <!-- Chart -->
+                                            <h6 class="text-uppercase fs-11 fw-semibold text-muted mb-2">Target vs. achieved — all years</h6>
+                                            <div id="tm-chart" class="mb-4" style="min-height:320px;"></div>
+
+                                            <!-- Table -->
+                                            <h6 class="text-uppercase fs-11 fw-semibold text-muted mb-2">Year by year</h6>
+                                            <div class="table-responsive mb-1">
+                                                <table class="table table-sm tm-table mb-0">
+                                                    <thead><tr><th>Year</th><th class="text-center">Target</th><th class="text-center">Achieved</th><th>% of target</th><th>Result</th><th>vs. previous year</th><th class="text-end">Target</th></tr></thead>
+                                                    <tbody id="tm-table-body"></tbody>
+                                                </table>
+                                            </div>
+                                            <p class="fs-11 text-muted mb-4">Years without a target show what was achieved; use <strong>Set target</strong> to record that year's goal.</p>
+
+                                            <!-- Compare -->
+                                            <h6 class="text-uppercase fs-11 fw-semibold text-muted mb-2">Compare two years</h6>
+                                            <div class="d-flex align-items-center flex-wrap gap-2 mb-3">
+                                                <select class="form-select form-select-sm" id="tm-cmp-a" style="width:auto" onchange="tmRenderCompare()"></select>
+                                                <span class="text-muted fs-13">vs.</span>
+                                                <select class="form-select form-select-sm" id="tm-cmp-b" style="width:auto" onchange="tmRenderCompare()"></select>
+                                            </div>
+                                            <div class="row g-3 mb-3" id="tm-cmp-cards"></div>
+                                            <div id="tm-cmp-chart" style="min-height:300px;"></div>
+                                            <p class="fs-11 text-muted mb-0">Running total of partnerships signed by the end of each month. The dashed lines are each year's target. This year stops at the current month.</p>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div><!-- end content-targets -->
+                            <div class="modal fade" id="tm-target-modal" tabindex="-1" aria-hidden="true">
+                                <div class="modal-dialog modal-dialog-centered modal-sm">
+                                    <div class="modal-content">
+                                        <div class="modal-header"><h5 class="modal-title" id="tm-target-title">Set target</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+                                        <div class="modal-body">
+                                            <label class="form-label fs-13" for="tm-target-count">Partnerships to sign in <strong id="tm-target-year"></strong></label>
+                                            <input type="number" min="1" step="1" class="form-control mb-2" id="tm-target-count">
+                                            <label class="form-label fs-13" for="tm-target-notes">Note <span class="text-muted">(optional)</span></label>
+                                            <textarea class="form-control" id="tm-target-notes" rows="2" maxlength="500"></textarea>
+                                            <div class="alert alert-danger fs-13 py-2 mt-2 mb-0 d-none" id="tm-target-error"></div>
+                                        </div>
+                                        <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button type="button" class="btn btn-success" id="tm-target-save" onclick="tmSaveTarget()"><i class="ri-save-line me-1"></i>Save</button></div>
+                                    </div>
+                                </div>
+                            </div>
+
                         </div><!-- container-fluid -->
                     </div><!-- page-content -->
 
@@ -1030,9 +1121,205 @@
             if (document.getElementById('content-insights')) {
                 document.getElementById('content-insights').style.display = tab === 'insights' ? '' : 'none';
             }
+            document.getElementById('tab-targets').classList.toggle('active', tab === 'targets');
+            document.getElementById('content-targets').style.display = tab === 'targets' ? '' : 'none';
+            if (tab === 'targets') tmLoad();
             // Lazy-load data when tab becomes visible
             if (tab === 'audit') { loadAuditGrid(); if (typeof sizeAuditSelects === 'function') sizeAuditSelects(); }
         }
+
+
+        // ── TARGET MONITORING (2026-11-30) ───────────────────────────────────────
+        var TM = { data: null, chart: null, cmpChart: null, editing: null };
+        function tmEsc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+        var TM_RESULT_CLS = { 'Met': 'bg-success-subtle text-success', 'Exceeded': 'bg-success-subtle text-success', 'On track': 'bg-info-subtle text-info',
+            'Behind pace': 'bg-warning-subtle text-warning', 'Not met': 'bg-danger-subtle text-danger', 'No target': 'bg-light text-muted border', 'Upcoming': 'bg-secondary-subtle text-secondary' };
+        function tmResultBadge(r) { return '<span class="badge table-pill ' + (TM_RESULT_CLS[r] || 'bg-light text-muted') + '">' + tmEsc(r) + '</span>'; }
+
+        function tmLoad(force) {
+            if (TM.data && !force) return;
+            document.getElementById('tm-loading').classList.remove('d-none');
+            document.getElementById('tm-error').classList.add('d-none');
+            fetch('/api/targets/history', { headers: { 'X-Requested-With': 'ciprms' } })
+                .then(function (r) { return r.json().then(function (b) { return { ok: r.ok, b: b }; }); })
+                .then(function (res) {
+                    document.getElementById('tm-loading').classList.add('d-none');
+                    if (!res.ok) throw new Error(res.b.error || 'Could not load the target history.');
+                    TM.data = res.b;
+                    document.getElementById('tm-body').classList.remove('d-none');
+                    tmRenderAll();
+                })
+                .catch(function (e) {
+                    document.getElementById('tm-loading').classList.add('d-none');
+                    var box = document.getElementById('tm-error'); box.textContent = e.message; box.classList.remove('d-none');
+                });
+        }
+
+        function tmRenderAll() {
+            var d = TM.data, c = d.current;
+            document.getElementById('tm-cur-year').textContent = c.year;
+            function tile(icon, cls, num, lbl, numCls) {
+                return '<div class="tm-tile"><span class="tm-ico ' + cls + '"><i class="' + icon + '"></i></span><div><div class="tm-num ' + (numCls || '') + '">' + num + '</div><div class="tm-lbl">' + lbl + '</div></div></div>';
+            }
+            var resCls = (TM_RESULT_CLS[c.result] || '').split(' ').filter(function (x) { return x.indexOf('text-') === 0; })[0] || '';
+            document.getElementById('tm-tiles').innerHTML =
+                tile('ri-flag-2-line', 'bg-primary-subtle text-primary', c.target != null ? c.target : '—', 'Target', 'text-primary') +
+                tile('ri-handshake-line', 'bg-success-subtle text-success', c.achieved, 'Achieved', 'text-success') +
+                tile('ri-percent-line', 'bg-info-subtle text-info', c.percent != null ? c.percent + '%' : '—', 'Of target reached', 'text-info') +
+                tile('ri-pulse-line', 'bg-warning-subtle text-warning', '<span class="fs-15">' + tmEsc(c.result) + '</span>', 'Status', resCls) +
+                tile('ri-calendar-event-line', 'bg-secondary-subtle text-secondary', c.daysLeft, 'Days left this year');
+
+            // Table (newest first)
+            var rows = d.years.slice().reverse();
+            document.getElementById('tm-table-body').innerHTML = rows.length ? rows.map(function (r) {
+                var pct = r.percent != null ? Math.min(100, r.percent) : 0;
+                var barCls = r.percent == null ? 'bg-secondary' : r.percent >= 100 ? 'bg-success' : r.percent >= 60 ? 'bg-warning' : 'bg-danger';
+                var change = r.change == null ? '<span class="text-muted">—</span>'
+                    : r.change > 0 ? '<span class="text-success fw-semibold"><i class="ri-arrow-up-line"></i>' + r.change + ' more</span>'
+                    : r.change < 0 ? '<span class="text-danger fw-semibold"><i class="ri-arrow-down-line"></i>' + Math.abs(r.change) + ' fewer</span>'
+                    : '<span class="text-muted">same</span>';
+                var action = r.targetId
+                    ? '<button type="button" class="btn btn-sm btn-soft-secondary" onclick="tmOpenTarget(' + r.year + ')"><i class="ri-pencil-line"></i> Edit</button>'
+                    : '<button type="button" class="btn btn-sm btn-soft-primary" onclick="tmOpenTarget(' + r.year + ')"><i class="ri-add-line"></i> Set target</button>';
+                return '<tr' + (r.year === d.currentYear ? ' class="tm-current-row"' : '') + '>' +
+                    '<td class="fw-semibold">' + r.year + (r.year === d.currentYear ? ' <span class="badge bg-primary ms-1">This year</span>' : '') + '</td>' +
+                    '<td class="text-center">' + (r.target != null ? r.target : '<span class="text-muted">—</span>') + '</td>' +
+                    '<td class="text-center fw-semibold">' + r.achieved + '</td>' +
+                    '<td>' + (r.percent != null ? '<div class="tm-pct"><div class="progress"><div class="progress-bar ' + barCls + '" style="width:' + pct + '%"></div></div><span>' + r.percent + '%</span></div>' : '<span class="text-muted">—</span>') + '</td>' +
+                    '<td>' + tmResultBadge(r.result) + '</td><td>' + change + '</td><td class="text-end">' + action + '</td></tr>';
+            }).join('') : '<tr><td colspan="7" class="text-center text-muted py-3">No partnership or target data yet.</td></tr>';
+
+            tmRenderChart();
+            // Compare selectors: default this year vs. last year
+            var years = d.years.map(function (r) { return r.year; });
+            var a = document.getElementById('tm-cmp-a'), b = document.getElementById('tm-cmp-b');
+            var keepA = a.value, keepB = b.value;
+            var opts = years.slice().reverse().map(function (y) { return '<option value="' + y + '">' + y + '</option>'; }).join('');
+            a.innerHTML = opts; b.innerHTML = opts;
+            a.value = keepA && years.indexOf(Number(keepA)) !== -1 ? keepA : String(d.currentYear);
+            if (years.indexOf(Number(a.value)) === -1 && years.length) a.value = String(years[years.length - 1]);
+            var prev = years.filter(function (y) { return y < Number(a.value); }).pop();
+            b.value = keepB && years.indexOf(Number(keepB)) !== -1 ? keepB : String(prev != null ? prev : (years[0] || ''));
+            tmRenderCompare();
+        }
+
+        function tmRenderChart() {
+            var d = TM.data, el = document.getElementById('tm-chart');
+            if (TM.chart) { TM.chart.destroy(); TM.chart = null; }
+            if (!d.years.length || typeof ApexCharts === 'undefined') { el.innerHTML = '<p class="text-muted fs-13">No data to chart yet.</p>'; return; }
+            el.innerHTML = '';
+            TM.chart = new ApexCharts(el, {
+                chart: { type: 'bar', height: 320, toolbar: { show: false }, fontFamily: 'inherit' },
+                series: [
+                    { name: 'Target', data: d.years.map(function (r) { return r.target; }) },
+                    { name: 'Achieved', data: d.years.map(function (r) { return r.achieved; }) }
+                ],
+                xaxis: { categories: d.years.map(function (r) { return String(r.year); }) },
+                colors: ['#405189', '#0ab39c'],
+                plotOptions: { bar: { columnWidth: '55%', borderRadius: 3 } },
+                dataLabels: { enabled: true, style: { fontSize: '11px' }, formatter: function (v) { return v == null ? '' : v; } },
+                legend: { position: 'top' },
+                yaxis: { title: { text: 'Partnerships' }, labels: { formatter: function (v) { return Math.round(v); } } },
+                tooltip: { y: { formatter: function (v) { return v == null ? 'No target set' : v + ' partnership' + (v === 1 ? '' : 's'); } } },
+                noData: { text: 'No data' }
+            });
+            TM.chart.render();
+        }
+
+        function tmRenderCompare() {
+            var d = TM.data; if (!d) return;
+            var ya = Number(document.getElementById('tm-cmp-a').value), yb = Number(document.getElementById('tm-cmp-b').value);
+            var A = d.years.filter(function (r) { return r.year === ya; })[0], B = d.years.filter(function (r) { return r.year === yb; })[0];
+            function card(r, color) {
+                if (!r) return '<div class="col-md-6"><div class="tm-cmp text-muted">No data.</div></div>';
+                return '<div class="col-md-6"><div class="tm-cmp" style="border-top:3px solid ' + color + '">' +
+                    '<div class="d-flex justify-content-between align-items-center mb-2"><span class="tm-cmp-year">' + r.year + '</span>' + tmResultBadge(r.result) + '</div>' +
+                    '<div class="tm-cmp-row"><span class="text-muted">Target</span><strong>' + (r.target != null ? r.target : '—') + '</strong></div>' +
+                    '<div class="tm-cmp-row"><span class="text-muted">Achieved</span><strong>' + r.achieved + '</strong></div>' +
+                    '<div class="tm-cmp-row"><span class="text-muted">% of target</span><strong>' + (r.percent != null ? r.percent + '%' : '—') + '</strong></div>' +
+                    '</div></div>';
+            }
+            var diffHtml = '';
+            if (A && B && A.year !== B.year) {
+                var diff = A.achieved - B.achieved;
+                diffHtml = '<div class="col-12"><div class="alert ' + (diff >= 0 ? 'alert-success' : 'alert-warning') + ' fs-13 py-2 mb-0">' +
+                    '<i class="ri-scales-3-line me-1"></i><strong>' + A.year + '</strong> has ' + (diff === 0 ? 'the same number of' : '<strong>' + Math.abs(diff) + (diff > 0 ? ' more' : ' fewer') + '</strong>') +
+                    ' signed partnership' + (Math.abs(diff) === 1 ? '' : 's') + ' than <strong>' + B.year + '</strong>' +
+                    (A.year === d.currentYear ? ' so far' : '') + '.</div></div>';
+            }
+            document.getElementById('tm-cmp-cards').innerHTML = card(A, '#405189') + card(B, '#f7b84b') + diffHtml;
+
+            var el = document.getElementById('tm-cmp-chart');
+            if (TM.cmpChart) { TM.cmpChart.destroy(); TM.cmpChart = null; }
+            if (!A || !B || typeof ApexCharts === 'undefined') { el.innerHTML = ''; return; }
+            el.innerHTML = '';
+            var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+            var annotations = [];
+            if (A.target != null) annotations.push({ y: A.target, borderColor: '#405189', strokeDashArray: 5, label: { text: A.year + ' target: ' + A.target, style: { background: '#405189', color: '#fff' } } });
+            if (B.target != null && B.year !== A.year) annotations.push({ y: B.target, borderColor: '#f7b84b', strokeDashArray: 5, label: { text: B.year + ' target: ' + B.target, position: 'left', textAnchor: 'start', style: { background: '#f7b84b', color: '#fff' } } });
+            TM.cmpChart = new ApexCharts(el, {
+                chart: { type: 'line', height: 300, toolbar: { show: false }, fontFamily: 'inherit' },
+                series: [{ name: String(A.year), data: A.cumulative }].concat(B.year !== A.year ? [{ name: String(B.year), data: B.cumulative }] : []),
+                xaxis: { categories: months },
+                colors: ['#405189', '#f7b84b'],
+                stroke: { width: 3, curve: 'straight' },
+                markers: { size: 4 },
+                legend: { position: 'top' },
+                yaxis: { min: 0, title: { text: 'Signed (running total)' }, labels: { formatter: function (v) { return Math.round(v); } } },
+                annotations: { yaxis: annotations },
+                tooltip: { y: { formatter: function (v) { return v == null ? '—' : v + ' signed so far'; } } }
+            });
+            TM.cmpChart.render();
+        }
+
+        function tmOpenTarget(year) {
+            var r = TM.data.years.filter(function (x) { return x.year === year; })[0];
+            TM.editing = { year: year, id: r && r.targetId ? r.targetId : null };
+            document.getElementById('tm-target-title').textContent = TM.editing.id ? 'Edit target' : 'Set target';
+            document.getElementById('tm-target-year').textContent = year;
+            document.getElementById('tm-target-count').value = r && r.target ? r.target : '';
+            document.getElementById('tm-target-notes').value = r && r.notes ? r.notes : '';
+            document.getElementById('tm-target-error').classList.add('d-none');
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('tm-target-modal')).show();
+            setTimeout(function () { document.getElementById('tm-target-count').focus(); }, 300);
+        }
+        function tmSaveTarget() {
+            var count = parseInt(document.getElementById('tm-target-count').value, 10);
+            var notes = document.getElementById('tm-target-notes').value.trim();
+            var err = document.getElementById('tm-target-error');
+            if (!Number.isInteger(count) || count < 1) { err.textContent = 'Enter a target of at least 1.'; err.classList.remove('d-none'); return; }
+            var e = TM.editing;
+            var url = e.id ? '/api/targets/' + e.id : '/api/targets';
+            var body = e.id ? { targetCount: count, notes: notes } : { type: 'yearly', year: e.year, targetCount: count, notes: notes };
+            var btn = document.getElementById('tm-target-save'); btn.disabled = true;
+            fetch(url, { method: e.id ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'ciprms' }, body: JSON.stringify(body) })
+                .then(function (r) { return r.json().then(function (b) { return { ok: r.ok, b: b }; }); })
+                .then(function (res) {
+                    btn.disabled = false;
+                    if (!res.ok) { err.textContent = res.b.error || 'Could not save the target.'; err.classList.remove('d-none'); return; }
+                    bootstrap.Modal.getInstance(document.getElementById('tm-target-modal')).hide();
+                    tmLoad(true);
+                })
+                .catch(function () { btn.disabled = false; err.textContent = 'Network error. Please try again.'; err.classList.remove('d-none'); });
+        }
+
+        // Export the year-by-year table as a CSV that opens in Excel.
+        function tmExportCsv() {
+            if (!TM.data) return;
+            var lines = [['Year', 'Target', 'Achieved', '% of target', 'Result', 'Change vs previous year']];
+            TM.data.years.forEach(function (r) {
+                lines.push([r.year, r.target != null ? r.target : '', r.achieved, r.percent != null ? r.percent + '%' : '', r.result, r.change != null ? r.change : '']);
+            });
+            var csv = '\ufeff' + lines.map(function (l) { return l.map(function (v) { v = String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(','); }).join('\r\n');
+            var a = document.createElement('a');
+            a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+            a.download = 'Target Monitoring ' + TM.data.currentYear + '.csv';
+            document.body.appendChild(a); a.click(); a.remove();
+        }
+        window.tmLoad = tmLoad; window.tmRenderCompare = tmRenderCompare; window.tmOpenTarget = tmOpenTarget;
+        window.tmSaveTarget = tmSaveTarget; window.tmExportCsv = tmExportCsv;
+
+
 
         // Open a tab straight from the address (2026-11-30), e.g. Monitoring's "View Full DSS Report" links to
         // /reports?tab=insights so it lands on Strategic Insights (DSS) instead of the default Reports tab.
@@ -1040,6 +1327,7 @@
             var t = new URLSearchParams(window.location.search).get('tab');
             if (t === 'insights' && document.getElementById('tab-insights')) switchTab('insights');
             else if (t === 'audit') switchTab('audit');
+            else if (t === 'targets') switchTab('targets');
         });
 
         const actionBadge = {

@@ -122,6 +122,11 @@ document.addEventListener('hidden.bs.modal', function () {
                      (including ones with no other per-page utility script tag, e.g. Users/Notifications)
                      can call window.CIPRMSPagination without its own explicit <script> include. -->
                 <script src="/js/ciprms-pagination.js" defer></script>
+                <!-- Background extractions tray (2026-11-30): Document Library uploads keep being read after their
+                     window closes; this lists them on every Administrator/Staff page. -->
+                <% if (typeof user !== 'undefined' && user && ['Administrator', 'Staff'].includes(user.role)) { %>
+                <script src="/js/ciprms-bg-extract.js?v=1" defer></script>
+                <% } %>
 <% } %>
             </div>
 

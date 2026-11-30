@@ -42,25 +42,123 @@ setInterval(() => {
   const now = Date.now();
   for (const [id, job] of jobs) {
     if (now - job.createdAt > JOB_TTL_MS) {
+      // Background jobs (Document Library, 2026-11-30) are saved in the database and kept for BG_TTL_MS — only
+      // their in-memory copy is dropped here (once finished); the file stays until saved, discarded or expired.
+      if (job.background) {
+        if (job.status !== 'processing') jobs.delete(id);
+        continue;
+      }
       if (job.tempFilePath) fs.unlink(job.tempFilePath, () => {});
       jobs.delete(id);
     }
   }
 }, JOB_SWEEP_INTERVAL_MS).unref();
 
+// ── Background extraction (2026-11-30) ───────────────────────────────────────
+// A job started with meta.background (the Document Library) can run while the user keeps working: its state
+// and result are saved in the `ocrjobs` collection, so it survives closing the upload window, moving to another
+// page, the 10-minute in-memory TTL, and a server restart. It is kept until the user saves or discards it, or
+// for BG_TTL_MS (then its temp file is removed). Other callers (Monitoring scan, Request Partnership, …) are
+// unchanged: in-memory only, 10 minutes.
+const BG_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+function bgCol() {
+  try { return getDb().collection('ocrjobs'); } catch { return null; }
+}
+function persistJob(id) {
+  const job = jobs.get(id);
+  const col = job && job.background ? bgCol() : null;
+  if (!col) return Promise.resolve();
+  return col.updateOne({ jobId: id }, {
+    $set: {
+      jobId: id, uploadedByEmail: job.uploadedByEmail || null,
+      originalName: (job.meta && job.meta.originalName) || job.originalName || 'Document',
+      status: job.status, progress: job.progress, stage: job.stage, error: job.error || null,
+      result: job.result || null, tempFilePath: job.tempFilePath || null, meta: job.meta || null,
+      createdAt: new Date(job.createdAt), finishedAt: job.finishedAt ? new Date(job.finishedAt) : null
+    }
+  }, { upsert: true }).catch((err) => console.warn('⚠️  Could not save background extraction', id, err && err.message));
+}
+// Reload a background job from the database into memory (e.g. after the in-memory copy expired or a restart).
+async function getJobAsync(id) {
+  const mem = jobs.get(id);
+  if (mem) return mem;
+  const col = bgCol();
+  if (!col || typeof id !== 'string') return null;
+  const d = await col.findOne({ jobId: id });
+  if (!d) return null;
+  // Still "processing" in the database but not running in this server → it was cut off by a restart.
+  const interrupted = d.status === 'processing';
+  const job = {
+    status: interrupted ? 'error' : d.status, progress: interrupted ? 100 : d.progress, stage: interrupted ? 'error' : d.stage,
+    error: interrupted ? 'The extraction was interrupted (the server restarted). Please upload the file again.' : d.error,
+    result: d.result, tempFilePath: d.tempFilePath, meta: d.meta || {}, uploadedByEmail: d.uploadedByEmail,
+    createdAt: new Date(d.createdAt).getTime(), finishedAt: d.finishedAt ? new Date(d.finishedAt).getTime() : null,
+    background: true, originalName: d.originalName
+  };
+  jobs.set(id, job);
+  if (interrupted) { if (d.tempFilePath) fs.unlink(d.tempFilePath, () => {}); job.tempFilePath = null; persistJob(id); }
+  return job;
+}
+// The signed-in user's unsaved background extractions (newest first), with live progress where running.
+async function listBackgroundJobs(email) {
+  const col = bgCol();
+  if (!col || !email) return [];
+  const docs = await col.find({ uploadedByEmail: email }).sort({ createdAt: -1 }).limit(20).toArray();
+  const out = [];
+  for (const d of docs) {
+    const job = await getJobAsync(d.jobId);
+    if (!job) continue;
+    out.push({
+      jobId: d.jobId, fileName: d.originalName || 'Document', status: job.status, progress: job.progress || 0,
+      stage: job.stage, error: job.error || null, createdAt: d.createdAt, finishedAt: d.finishedAt || null,
+      engine: job.result ? (job.result.extractionEngine || 'ocr') : null
+    });
+  }
+  return out;
+}
+// Hourly: remove background extractions nobody saved or discarded within BG_TTL_MS (and their temp files).
+setInterval(async () => {
+  const col = bgCol();
+  if (!col) return;
+  try {
+    const old = await col.find({ createdAt: { $lt: new Date(Date.now() - BG_TTL_MS) } }).toArray();
+    for (const d of old) {
+      if (d.tempFilePath) fs.unlink(d.tempFilePath, () => {});
+      jobs.delete(d.jobId);
+    }
+    if (old.length) await col.deleteMany({ jobId: { $in: old.map((d) => d.jobId) } });
+  } catch (err) { console.warn('⚠️  Background extraction cleanup skipped:', err && err.message); }
+}, 60 * 60 * 1000).unref();
+
 // uploadedByEmail is stored on the job itself (not just passed through to
 // runJob) so GET /api/ocr/status/:jobId can enforce ownership (S15, Roadmap
 // v2 Phase G6, docs/SYSTEM_AUDIT_2026-07-16.md) — previously any
 // requireUploader session could poll any other user's job by jobId.
-function createJob(uploadedByEmail) {
+function createJob(uploadedByEmail, meta) {
   const id = crypto.randomUUID();
-  jobs.set(id, { status: 'processing', progress: 0, stage: 'queued', result: null, error: null, createdAt: Date.now(), uploadedByEmail: uploadedByEmail || null });
+  const background = !!(meta && meta.background);
+  jobs.set(id, { status: 'processing', progress: 0, stage: 'queued', result: null, error: null, createdAt: Date.now(), uploadedByEmail: uploadedByEmail || null, background, meta: meta || {} });
+  if (background) persistJob(id);
   return id;
 }
 
 function updateJob(id, patch) {
   const job = jobs.get(id);
-  if (job) Object.assign(job, patch);
+  if (!job) return;
+  const finishing = job.status === 'processing' && (patch.status === 'done' || patch.status === 'error');
+  Object.assign(job, patch);
+  if (!job.background) return;
+  if (finishing) {
+    job.finishedAt = Date.now();
+    persistJob(id);
+    // Tell the uploader's open pages (the Background extractions tray) that it finished.
+    if (job.uploadedByEmail) {
+      realtime.publish('ocr.jobDone', { jobId: id, status: job.status, fileName: (job.meta && job.meta.originalName) || 'Document' },
+        realtime.audience.emails([job.uploadedByEmail]));
+    }
+  } else if (patch.status || patch.tempFilePath !== undefined || patch.confirmed) {
+    persistJob(id);
+  }
 }
 
 function getJob(id) {
@@ -472,7 +570,7 @@ async function runJob(jobId, filePath, mimetype, meta = {}, sourceImages = null)
 // the same jobId doubles as the short-lived pending id. true means the caller already showed the warning
 // and the user chose "Upload anyway": skip the block, and tag the archived record as acknowledged.
 async function confirmJob(jobId, overrides = {}, session = {}, extraMeta = {}, acknowledgeDuplicate = false) {
-  const job = jobs.get(jobId);
+  const job = await getJobAsync(jobId);
   if (!job) throw new Error('Job not found or has expired.');
   if (job.status !== 'done') throw new Error('Job is not in a completed state.');
   if (!job.tempFilePath) throw new Error('Temporary file is no longer available (already confirmed or timed out).');
@@ -516,6 +614,8 @@ async function confirmJob(jobId, overrides = {}, session = {}, extraMeta = {}, a
     }
     // Mark the job as confirmed so it cannot be confirmed again and its temp path is cleared.
     updateJob(jobId, { confirmed: true, tempFilePath: null, documentId: archived.documentId, fileLink: archived.fileLink });
+    // A saved background extraction leaves the user's list.
+    if (job.background) { const col = bgCol(); if (col) await col.deleteOne({ jobId }).catch(() => {}); }
     // Notify the uploader's open Document Library tab so it can refresh.
     if (meta.uploadedByEmail) {
       realtime.publish('document.updated', { id: archived.documentId, action: 'created' }, realtime.audience.emails([meta.uploadedByEmail]));
@@ -529,17 +629,18 @@ async function confirmJob(jobId, overrides = {}, session = {}, extraMeta = {}, a
 // ── Discard: delete the temporary file without creating any DB record ──────────
 // Called by POST /api/ocr/discard when the user cancels or closes the modal.
 async function discardJob(jobId) {
-  const job = jobs.get(jobId);
+  const job = await getJobAsync(jobId);
   if (!job) return; // already expired or never existed — nothing to do
   if (job.confirmed) return; // already confirmed — don't delete the archived file
   if (job.tempFilePath) {
     fs.unlink(job.tempFilePath, () => {});
   }
   jobs.delete(jobId);
+  if (job.background) { const col = bgCol(); if (col) await col.deleteOne({ jobId }).catch(() => {}); }
 }
 
 function startJob(filePathOrPaths, mimetype, meta) {
-  const jobId = createJob(meta && meta.uploadedByEmail);
+  const jobId = createJob(meta && meta.uploadedByEmail, meta);
   if (Array.isArray(filePathOrPaths)) {
     // Multi-photo job (2026-11): merge into one PDF first, then hand off to the exact same runJob() path
     // a single-PDF upload already uses — see mergeImagesToPdf()'s comment above for why.
@@ -565,4 +666,4 @@ function startJob(filePathOrPaths, mimetype, meta) {
   return jobId;
 }
 
-module.exports = { startJob, getJob, confirmJob, discardJob };
+module.exports = { startJob, getJob, getJobAsync, listBackgroundJobs, confirmJob, discardJob };

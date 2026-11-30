@@ -1012,12 +1012,22 @@ function monRenderReportPreview(data) {
 
   var filtersEl = document.getElementById('mon-prev-filters');
   var badgesHtml = '';
-  if (data.filters) {
-    var LABELS = { reportType: 'Report Type', category: 'Category', dateFrom: 'Date From', dateTo: 'Date To', unit: 'College / Unit', agreementType: 'Agreement Type', country: 'Country', status: 'Status', yearSigned: 'Year Signed', yearExpiry: 'Year of Expiry', compareBy: 'Compare By', groupBy: 'Group By' };
-    Object.entries(data.filters).forEach(function (pair) {
-      var label = LABELS[pair[0]] || pair[0];
-      badgesHtml += '<span class="badge bg-light text-body border me-1 mb-1"><strong>' + escapeHtml(label) + ':</strong> ' + escapeHtml(pair[1]) + '</span>';
-    });
+  // Only the filters Monitoring itself has (2026-11-30) — read from the Monitoring filter row, so the chips
+  // match exactly what was picked (the report builder's own Category/Date/Unit/Country/Compare/Group By fields
+  // are not part of Monitoring and were only noise here).
+  var MON_FILTER_CHIPS = [
+    ['reg-type', 'Type'], ['reg-status', 'Status'], ['reg-nature', 'Nature'],
+    ['reg-yr-signed', 'Yr Signed'], ['reg-yr-exp', 'Yr Expiry']
+  ];
+  MON_FILTER_CHIPS.forEach(function (f) {
+    var el = document.getElementById(f[0]);
+    if (!el) return;
+    var v = el.value || 'All';
+    badgesHtml += '<span class="badge bg-light text-body border me-1 mb-1"><strong>' + escapeHtml(f[1]) + ':</strong> ' + escapeHtml(v) + '</span>';
+  });
+  var searchEl = document.getElementById('reg-search');
+  if (searchEl && searchEl.value.trim()) {
+    badgesHtml += '<span class="badge bg-light text-muted border me-1 mb-1" title="The search box filters the table only; it is not applied to the report."><strong>Search (table only):</strong> ' + escapeHtml(searchEl.value.trim()) + '</span>';
   }
   filtersEl.innerHTML = badgesHtml;
 

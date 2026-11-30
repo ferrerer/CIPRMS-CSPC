@@ -34,7 +34,10 @@ function extract(req, res) {
         ? (multiFiles.length === 1 ? multiFiles[0].originalname.replace(/\.(jpe?g|png)$/i, '') + '.pdf' : `Combined Scan (${multiFiles.length} photos).pdf`)
         : singleFile.originalname,
       uploadedBy: (req.session && req.session.user && req.session.user.name) || 'Unknown',
-      uploadedByEmail: (req.session && req.session.user && req.session.user.email) || null
+      uploadedByEmail: (req.session && req.session.user && req.session.user.email) || null,
+      // Background extraction (2026-11-30): the Document Library sends background=1 — the job is then saved
+      // in the database and can be reviewed later from the Background extractions tray.
+      background: req.body && String(req.body.background) === '1'
     };
     const jobId = ocrService.startJob(multiFiles ? allPaths : singleFile.path, multiFiles ? null : singleFile.mimetype, meta);
     res.status(202).json({ success: true, jobId });
@@ -45,8 +48,8 @@ function extract(req, res) {
 }
 
 // GET /api/ocr/status/:jobId — polled by the frontend for progress + final result.
-function status(req, res) {
-  const job = ocrService.getJob(req.params.jobId);
+async function status(req, res) {
+  const job = await ocrService.getJobAsync(req.params.jobId);
   if (!job) {
     return res.status(404).json({ success: false, error: 'Job not found or has expired.' });
   }
@@ -75,7 +78,7 @@ async function confirm(req, res) {
     return res.status(400).json({ success: false, error: 'jobId is required.' });
   }
 
-  const job = ocrService.getJob(jobId);
+  const job = await ocrService.getJobAsync(jobId);
   if (!job) {
     return res.status(404).json({ success: false, error: 'Job not found or has expired. Please re-upload the document.' });
   }
@@ -147,7 +150,7 @@ async function discard(req, res) {
     return res.json({ success: true });
   }
 
-  const job = ocrService.getJob(jobId);
+  const job = await ocrService.getJobAsync(jobId);
   if (job) {
     const sessionEmail = req.session && req.session.user && req.session.user.email;
     if (job.uploadedByEmail && job.uploadedByEmail !== sessionEmail) {
@@ -164,4 +167,15 @@ async function discard(req, res) {
   }
 }
 
-module.exports = { extract, status, confirm, discard };
+// GET /api/ocr/jobs — the signed-in user's unsaved background extractions (Background extractions tray).
+async function listMine(req, res) {
+  try {
+    const email = req.session && req.session.user && req.session.user.email;
+    res.json({ success: true, jobs: await ocrService.listBackgroundJobs(email) });
+  } catch (err) {
+    console.error('❌ Background extraction list error:', err);
+    res.status(500).json({ success: false, error: 'Could not load your background extractions.' });
+  }
+}
+
+module.exports = { extract, status, confirm, discard, listMine };

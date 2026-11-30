@@ -174,6 +174,14 @@
   </div>
 </div>
 
+<!-- Monitoring tabs (2026-11-30): Partnerships (the registry, unchanged) and Accreditation (panel: "Display of
+     international accreditation undertakings for monitoring purposes"). ?tab=accreditation opens the second. -->
+<ul class="nav nav-tabs-custom rounded card-header-tabs border-bottom-0 mb-3" role="tablist">
+  <li class="nav-item"><a class="nav-link fw-semibold active" id="mon-tab-partnerships" href="#" onclick="monTab('partnerships');return false;"><i class="ri-handshake-line me-1"></i>Partnerships</a></li>
+  <li class="nav-item"><a class="nav-link fw-semibold" id="mon-tab-accreditation" href="#" onclick="monTab('accreditation');return false;"><i class="ri-award-line me-1"></i>Accreditation</a></li>
+</ul>
+
+<div id="mon-pane-partnerships">
 <!-- ── SECTION 1: KPI stat cards — single source of truth (/api/partnerships) ── -->
 <div class="row">
   <div class="col-xl-3 col-md-6">
@@ -470,6 +478,87 @@
 
   </div><!-- end col-12 -->
 </div><!-- end row -->
+</div><!-- end mon-pane-partnerships -->
+
+<div id="mon-pane-accreditation" style="display:none;">
+                            <!-- ── ACCREDITATION MONITORING TAB (2026-11-30) ──
+                                 Panel: "Display of international accreditation undertakings for monitoring purposes."
+                                 Every accreditation undertaking from planning to expiry. Data: /api/accreditations. -->
+                            <div id="content-accreditation">
+                                <style>
+                                    .ac-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: .75rem; }
+                                    .ac-tile { display: flex; align-items: center; gap: .7rem; padding: .85rem 1rem; border: 1px solid var(--vz-border-color, #e9ebec); border-radius: .6rem; background: var(--vz-card-bg, #fff); cursor: pointer; transition: box-shadow .15s; }
+                                    .ac-tile:hover, .ac-tile.active { box-shadow: 0 0 0 2px var(--vz-primary, #405189) inset; }
+                                    .ac-ico { width: 40px; height: 40px; border-radius: .55rem; display: inline-flex; align-items: center; justify-content: center; font-size: 1.2rem; flex-shrink: 0; }
+                                    .ac-num { font-size: 1.35rem; font-weight: 700; line-height: 1.1; }
+                                    .ac-lbl { font-size: .72rem; text-transform: uppercase; letter-spacing: .03em; color: var(--vz-secondary-color, #878a99); }
+                                    .ac-table thead th { font-size: .72rem; text-transform: uppercase; letter-spacing: .03em; color: var(--vz-secondary-color, #878a99); background: var(--vz-light, #f3f6f9); border-bottom: 0; }
+                                    .ac-table td { vertical-align: middle; font-size: .85rem; }
+                                    .ac-sub { font-size: .75rem; color: var(--vz-secondary-color, #878a99); }
+                                </style>
+                                <div class="card">
+                                    <div class="card-header border-0 d-flex align-items-center flex-wrap gap-2">
+                                        <div class="flex-grow-1">
+                                            <h4 class="card-title mb-0"><i class="ri-award-line text-primary me-1"></i>Accreditation Monitoring</h4>
+                                            <p class="fs-12 text-muted mb-0 mt-1">Every accreditation undertaking — planned, in progress, granted or lapsed — with its validity, so nothing expires unnoticed.</p>
+                                        </div>
+                                        <div class="d-flex gap-2">
+                                            <button type="button" class="btn btn-sm btn-soft-success" onclick="acExportCsv()"><i class="ri-file-excel-2-line me-1"></i>Export (Excel)</button>
+                                            <button type="button" class="btn btn-sm btn-success" onclick="acOpenForm()"><i class="ri-add-line me-1"></i>Add Accreditation</button>
+                                        </div>
+                                    </div>
+                                    <div class="card-body pt-0">
+                                        <div id="ac-loading" class="text-muted fs-13 py-3"><span class="spinner-border spinner-border-sm me-2"></span>Loading accreditations…</div>
+                                        <div id="ac-error" class="alert alert-danger d-none"></div>
+                                        <div id="ac-body" class="d-none">
+                                            <div class="ac-tiles mb-3" id="ac-tiles"></div>
+                                            <div class="d-flex flex-wrap gap-2 align-items-end mb-3">
+                                                <div class="search-box" style="width:260px;max-width:100%"><input type="text" class="form-control" id="ac-search" oninput="acRender()"><i class="ri-search-line search-icon"></i></div>
+                                                <select class="form-select" id="ac-f-scope" style="width:auto" onchange="acRender()"><option value="">All scopes</option><option>International</option><option>Local</option></select>
+                                                <select class="form-select" id="ac-f-status" style="width:auto" onchange="acRender()"><option value="">All statuses</option><option>Planned</option><option>Applied</option><option>Under Assessment</option><option>Accredited</option><option>Expiring Soon</option><option>Expired</option><option>Not Granted</option><option>Withdrawn</option></select>
+                                                <button type="button" class="btn btn-soft-primary" onclick="acClearFilters()"><i class="ri-refresh-line me-1"></i>Clear Filters</button>
+                                            </div>
+                                            <div class="table-responsive">
+                                                <table class="table table-sm ac-table mb-0">
+                                                    <thead><tr><th>Accrediting body</th><th>Program / unit</th><th>Level / result</th><th>Status</th><th>Valid until</th><th>Next step</th><th class="text-end">Actions</th></tr></thead>
+                                                    <tbody id="ac-table-body"></tbody>
+                                                </table>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div><!-- end content-accreditation -->
+</div><!-- end mon-pane-accreditation -->
+
+<div class="modal fade" id="ac-modal" tabindex="-1" aria-hidden="true">
+                                <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+                                    <div class="modal-content">
+                                        <div class="modal-header"><h5 class="modal-title" id="ac-modal-title">Add Accreditation</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+                                        <div class="modal-body">
+                                            <div class="row g-3">
+                                                <div class="col-md-6"><label class="form-label" for="ac-body-in">Accrediting body <span class="text-danger">*</span></label>
+                                                    <input type="text" class="form-control" id="ac-body-in" list="ac-body-list" maxlength="200">
+                                                    <datalist id="ac-body-list"><option value="AUN-QA (ASEAN University Network)"><option value="QS Stars"><option value="QS World University Rankings"><option value="QS Asia University Rankings"><option value="THE Impact Rankings"><option value="WURI Ranking"><option value="TÜV SÜD (ISO 9001)"><option value="ABET"><option value="ASIIN"><option value="AACSB"><option value="AACCUP"><option value="CHED (COE / COD)"></datalist></div>
+                                                <div class="col-md-3"><label class="form-label" for="ac-scope">Scope</label><select class="form-select" id="ac-scope"><option>International</option><option>Local</option></select></div>
+                                                <div class="col-md-3"><label class="form-label" for="ac-status">Status <span class="text-danger">*</span></label><select class="form-select" id="ac-status"><option>Planned</option><option>Applied</option><option>Under Assessment</option><option>Accredited</option><option>Not Granted</option><option>Withdrawn</option></select></div>
+                                                <div class="col-md-8"><label class="form-label" for="ac-program">Program / scope of accreditation <span class="text-danger">*</span></label><input type="text" class="form-control" id="ac-program" maxlength="300"></div>
+                                                <div class="col-md-4"><label class="form-label" for="ac-unit">College / unit</label><input type="text" class="form-control" id="ac-unit" maxlength="100"></div>
+                                                <div class="col-md-6"><label class="form-label" for="ac-level">Level / result</label><input type="text" class="form-control" id="ac-level" maxlength="200"></div>
+                                                <div class="col-md-6"><label class="form-label" for="ac-next">Next step</label><input type="text" class="form-control" id="ac-next" maxlength="300"></div>
+                                                <div class="col-md-4"><label class="form-label" for="ac-applied">Date applied</label><input type="date" class="form-control" id="ac-applied"></div>
+                                                <div class="col-md-4"><label class="form-label" for="ac-granted">Date granted</label><input type="date" class="form-control" id="ac-granted"></div>
+                                                <div class="col-md-4"><label class="form-label" for="ac-valid">Valid until <span class="text-muted fw-normal" id="ac-valid-hint">(required once accredited)</span></label><input type="date" class="form-control" id="ac-valid"></div>
+                                                <div class="col-12"><label class="form-label" for="ac-link">Certificate / Google Drive link <span class="text-muted fw-normal">(optional)</span></label><input type="url" class="form-control" id="ac-link" maxlength="1000"></div>
+                                                <div class="col-12"><label class="form-label" for="ac-notes">Notes</label><textarea class="form-control" id="ac-notes" rows="2" maxlength="2000"></textarea></div>
+                                            </div>
+                                            <div class="alert alert-danger fs-13 py-2 mt-3 mb-0 d-none" id="ac-form-error"></div>
+                                        </div>
+                                        <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button type="button" class="btn btn-success" id="ac-save" onclick="acSave()"><i class="ri-save-line me-1"></i>Save</button></div>
+                                    </div>
+                                </div>
+                            </div>
+
+
 
 
 
@@ -1180,7 +1269,7 @@
 <script src="/velzon/assets/js/shared/status-colors.js?v=20261124c"></script>
 <!-- gridjs init — same script the standalone Registry page used; Monitoring
      is now this page's only home, see docs/SYSTEM_AUDIT_2026-07-16.md -->
-<script src="/velzon/assets/js/pages/registry-gridjs.init.js?v=20261130f"></script>
+<script src="/velzon/assets/js/pages/registry-gridjs.init.js?v=20261130g"></script>
 <!-- App js -->
 <script src="/velzon/assets/js/app.js"></script>
 <script src="/js/ciprms-uploader.js"></script>
@@ -1200,5 +1289,143 @@
   });
 </script>
 
+    <script>
+        // Monitoring tabs (2026-11-30)
+        function monTab(t) {
+            document.getElementById('mon-tab-partnerships').classList.toggle('active', t === 'partnerships');
+            document.getElementById('mon-tab-accreditation').classList.toggle('active', t === 'accreditation');
+            document.getElementById('mon-pane-partnerships').style.display = t === 'partnerships' ? '' : 'none';
+            document.getElementById('mon-pane-accreditation').style.display = t === 'accreditation' ? '' : 'none';
+            if (t === 'accreditation') acLoad();
+        }
+        window.monTab = monTab;
+        // ── ACCREDITATION MONITORING (2026-11-30) ────────────────────────────────
+        var AC = { rows: null, editing: null, tileFilter: '' };
+        var AC_IS_ADMIN = <%- JSON.stringify(typeof user !== 'undefined' && user && user.role === 'Administrator') %>;
+        var AC_STATUS_CLS = {
+            'Planned': 'bg-light text-muted border', 'Applied': 'bg-info-subtle text-info', 'Under Assessment': 'bg-primary-subtle text-primary',
+            'Accredited': 'bg-success-subtle text-success', 'Expiring Soon': 'bg-expiring-solid', 'Expired': 'bg-danger text-white',
+            'Not Granted': 'bg-danger-subtle text-danger', 'Withdrawn': 'bg-secondary-subtle text-secondary'
+        };
+        var AC_IN_PROGRESS = ['Planned', 'Applied', 'Under Assessment'];
+        function acEsc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+        function acFmt(d) { if (!d) return '—'; var x = new Date(d + 'T00:00:00'); return isNaN(x) ? acEsc(d) : x.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); }
+
+        function acLoad(force) {
+            if (AC.rows && !force) { acRender(); return; }
+            document.getElementById('ac-loading').classList.remove('d-none');
+            fetch('/api/accreditations', { headers: { 'X-Requested-With': 'ciprms' }, cache: 'no-store' })
+                .then(function (r) { return r.json().then(function (b) { return { ok: r.ok, b: b }; }); })
+                .then(function (res) {
+                    document.getElementById('ac-loading').classList.add('d-none');
+                    if (!res.ok) throw new Error(res.b.error || 'Could not load accreditations.');
+                    AC.rows = res.b;
+                    document.getElementById('ac-body').classList.remove('d-none');
+                    acRender();
+                })
+                .catch(function (e) {
+                    document.getElementById('ac-loading').classList.add('d-none');
+                    var box = document.getElementById('ac-error'); box.textContent = e.message; box.classList.remove('d-none');
+                });
+        }
+
+        function acRender() {
+            var rows = AC.rows || [];
+            var count = function (fn) { return rows.filter(fn).length; };
+            var tiles = [
+                ['accredited', 'ri-award-fill', 'bg-success-subtle text-success', count(function (r) { return r.displayStatus === 'Accredited' || r.displayStatus === 'Expiring Soon'; }), 'Accredited (valid)'],
+                ['progress', 'ri-loader-4-line', 'bg-primary-subtle text-primary', count(function (r) { return AC_IN_PROGRESS.indexOf(r.displayStatus) !== -1; }), 'In progress'],
+                ['expiring', 'ri-alarm-warning-line', 'bg-warning-subtle text-warning', count(function (r) { return r.displayStatus === 'Expiring Soon'; }), 'Expiring ≤ 90 days'],
+                ['expired', 'ri-close-circle-line', 'bg-danger-subtle text-danger', count(function (r) { return r.displayStatus === 'Expired'; }), 'Expired']
+            ];
+            document.getElementById('ac-tiles').innerHTML = tiles.map(function (t) {
+                return '<div class="ac-tile' + (AC.tileFilter === t[0] ? ' active' : '') + '" onclick="acTile(\'' + t[0] + '\')" title="Show only these">' +
+                    '<span class="ac-ico ' + t[2] + '"><i class="' + t[1] + '"></i></span><div><div class="ac-num">' + t[3] + '</div><div class="ac-lbl">' + t[4] + '</div></div></div>';
+            }).join('');
+
+            var q = (document.getElementById('ac-search').value || '').toLowerCase().trim();
+            var scope = document.getElementById('ac-f-scope').value, st = document.getElementById('ac-f-status').value;
+            var list = rows.filter(function (r) {
+                if (q && [r.body, r.program, r.unit, r.level, r.notes, r.nextStep].join(' ').toLowerCase().indexOf(q) === -1) return false;
+                if (scope && r.scope !== scope) return false;
+                if (st && r.displayStatus !== st) return false;
+                if (AC.tileFilter === 'accredited' && !(r.displayStatus === 'Accredited' || r.displayStatus === 'Expiring Soon')) return false;
+                if (AC.tileFilter === 'progress' && AC_IN_PROGRESS.indexOf(r.displayStatus) === -1) return false;
+                if (AC.tileFilter === 'expiring' && r.displayStatus !== 'Expiring Soon') return false;
+                if (AC.tileFilter === 'expired' && r.displayStatus !== 'Expired') return false;
+                return true;
+            });
+            var body = document.getElementById('ac-table-body');
+            if (!rows.length) { body.innerHTML = '<tr><td colspan="7" class="text-center text-muted py-4"><i class="ri-award-line fs-3 d-block mb-1"></i>No accreditations recorded yet. Click <strong>Add Accreditation</strong> to start monitoring one.</td></tr>'; return; }
+            if (!list.length) { body.innerHTML = '<tr><td colspan="7" class="text-center text-muted py-3">No accreditation matches these filters.</td></tr>'; return; }
+            body.innerHTML = list.map(function (r) {
+                var pill = '<span class="badge table-pill ' + (AC_STATUS_CLS[r.displayStatus] || 'bg-light text-muted') + '">' +
+                    (r.displayStatus === 'Expiring Soon' ? '<i class="ri-alarm-warning-fill me-1"></i>' : r.displayStatus === 'Expired' ? '<i class="ri-close-circle-fill me-1"></i>' : '') + acEsc(r.displayStatus) + '</span>';
+                var valid = r.validUntil ? acFmt(r.validUntil) + '<div class="ac-sub">' + (r.daysLeft < 0 ? 'Expired ' + Math.abs(r.daysLeft) + ' days ago' : r.daysLeft + ' days left') + '</div>' : '<span class="text-muted">—</span>';
+                var actions = (r.link ? '<a class="btn btn-sm btn-soft-secondary" href="' + acEsc(r.link) + '" target="_blank" rel="noopener" title="Open certificate / Drive link"><i class="ri-external-link-line"></i></a> ' : '') +
+                    '<button type="button" class="btn btn-sm btn-soft-primary" onclick="acOpenForm(' + r.id + ')" title="Edit"><i class="ri-edit-line"></i></button>' +
+                    (AC_IS_ADMIN ? ' <button type="button" class="btn btn-sm btn-soft-danger" onclick="acDelete(' + r.id + ')" title="Delete"><i class="ri-delete-bin-line"></i></button>' : '');
+                return '<tr><td><div class="fw-semibold">' + acEsc(r.body) + '</div><div class="ac-sub">' + acEsc(r.scope || 'International') + '</div></td>' +
+                    '<td>' + acEsc(r.program) + (r.unit ? '<div class="ac-sub">' + acEsc(r.unit) + '</div>' : '') + '</td>' +
+                    '<td>' + (r.level ? acEsc(r.level) : '<span class="text-muted">—</span>') + (r.grantedDate ? '<div class="ac-sub">Granted ' + acFmt(r.grantedDate) + '</div>' : (r.appliedDate ? '<div class="ac-sub">Applied ' + acFmt(r.appliedDate) + '</div>' : '')) + '</td>' +
+                    '<td>' + pill + '</td><td>' + valid + '</td>' +
+                    '<td class="ac-sub" style="max-width:220px">' + (r.nextStep ? acEsc(r.nextStep) : '—') + '</td>' +
+                    '<td class="text-end text-nowrap">' + actions + '</td></tr>';
+            }).join('');
+        }
+        function acTile(key) { AC.tileFilter = AC.tileFilter === key ? '' : key; acRender(); }
+        function acClearFilters() { ['ac-search', 'ac-f-scope', 'ac-f-status'].forEach(function (id) { document.getElementById(id).value = ''; }); AC.tileFilter = ''; acRender(); }
+
+        function acOpenForm(id) {
+            var r = id ? (AC.rows || []).filter(function (x) { return x.id === id; })[0] : null;
+            AC.editing = r ? r.id : null;
+            document.getElementById('ac-modal-title').textContent = r ? 'Edit Accreditation' : 'Add Accreditation';
+            var set = function (k, v) { document.getElementById(k).value = v || ''; };
+            set('ac-body-in', r && r.body); set('ac-program', r && r.program); set('ac-unit', r && r.unit); set('ac-level', r && r.level);
+            set('ac-next', r && r.nextStep); set('ac-applied', r && r.appliedDate); set('ac-granted', r && r.grantedDate); set('ac-valid', r && r.validUntil);
+            set('ac-link', r && r.link); set('ac-notes', r && r.notes);
+            document.getElementById('ac-scope').value = (r && r.scope) || 'International';
+            document.getElementById('ac-status').value = (r && r.status) || 'Planned';
+            document.getElementById('ac-form-error').classList.add('d-none');
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('ac-modal')).show();
+        }
+        function acSave() {
+            var g = function (k) { return document.getElementById(k).value.trim(); };
+            var body = { body: g('ac-body-in'), program: g('ac-program'), unit: g('ac-unit'), level: g('ac-level'), nextStep: g('ac-next'),
+                appliedDate: g('ac-applied'), grantedDate: g('ac-granted'), validUntil: g('ac-valid'), link: g('ac-link'), notes: g('ac-notes'),
+                scope: document.getElementById('ac-scope').value, status: document.getElementById('ac-status').value };
+            var err = document.getElementById('ac-form-error'), btn = document.getElementById('ac-save');
+            btn.disabled = true;
+            fetch(AC.editing ? '/api/accreditations/' + AC.editing : '/api/accreditations', {
+                method: AC.editing ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'ciprms' }, body: JSON.stringify(body)
+            }).then(function (r) { return r.json().then(function (b) { return { ok: r.ok, b: b }; }); })
+              .then(function (res) {
+                  btn.disabled = false;
+                  if (!res.ok) { err.textContent = res.b.error || 'Could not save.'; err.classList.remove('d-none'); return; }
+                  bootstrap.Modal.getInstance(document.getElementById('ac-modal')).hide();
+                  acLoad(true);
+              }).catch(function () { btn.disabled = false; err.textContent = 'Network error. Please try again.'; err.classList.remove('d-none'); });
+        }
+        function acDelete(id) {
+            var r = (AC.rows || []).filter(function (x) { return x.id === id; })[0];
+            if (!r || !window.confirm('Delete the accreditation record "' + r.body + ' — ' + r.program + '"? This cannot be undone.')) return;
+            fetch('/api/accreditations/' + id, { method: 'DELETE', headers: { 'X-Requested-With': 'ciprms' } })
+                .then(function (res) { return res.json().then(function (b) { return { ok: res.ok, b: b }; }); })
+                .then(function (res) { if (!res.ok) { alert(res.b.error || 'Could not delete.'); return; } acLoad(true); });
+        }
+        function acExportCsv() {
+            var rows = AC.rows || [];
+            var lines = [['Accrediting body', 'Scope', 'Program / scope', 'College / unit', 'Level / result', 'Status', 'Date applied', 'Date granted', 'Valid until', 'Days left', 'Next step', 'Link', 'Notes']];
+            rows.forEach(function (r) { lines.push([r.body, r.scope, r.program, r.unit, r.level, r.displayStatus, r.appliedDate, r.grantedDate, r.validUntil, r.daysLeft == null ? '' : r.daysLeft, r.nextStep, r.link, r.notes]); });
+            var csv = '\ufeff' + lines.map(function (l) { return l.map(function (v) { v = String(v == null ? '' : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(','); }).join('\r\n');
+            var a = document.createElement('a');
+            a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+            a.download = 'Accreditation Monitoring.csv';
+            document.body.appendChild(a); a.click(); a.remove();
+        }
+        window.acLoad = acLoad; window.acRender = acRender; window.acTile = acTile; window.acClearFilters = acClearFilters;
+        window.acOpenForm = acOpenForm; window.acSave = acSave; window.acDelete = acDelete; window.acExportCsv = acExportCsv;
+        if (new URLSearchParams(window.location.search).get('tab') === 'accreditation') monTab('accreditation');
+    </script>
 </body>
 </html>
