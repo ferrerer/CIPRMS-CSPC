@@ -557,12 +557,13 @@
         <!-- Stage 2: OCR Processing Spinner & Progress -->
         <div id="ocr-stage" class="upload-modal-stage text-center py-4 ocr-spinner">
             <div class="spinner-border text-primary mb-3" style="width: 3.5rem; height: 3.5rem;" role="status"></div>
-            <h5 class="ocr-section-title fs-16 fw-bold mb-1" id="ocr-stage-heading">Analyzing Document with OCR...</h5>
-            <p class="ocr-helper-text fs-13 mb-3" id="ocr-stage-detail">Extracting metadata and analyzing content. Please wait.</p>
-            <div class="progress mx-auto mb-3" style="height:8px;max-width:420px;border-radius:4px;">
-                <div class="progress-bar progress-bar-striped progress-bar-animated bg-primary" id="ocr-modal-progress-bar" style="width:0%"></div>
+            <h5 class="ocr-section-title fs-16 fw-bold mb-1" id="ocr-stage-heading">Uploading…</h5>
+            <p class="ocr-helper-text fs-13 mb-3" id="ocr-stage-detail">Sending the file to the server.</p>
+            <!-- The percentage sits inside the filled part of the bar (2026-11-30), same as the other upload screens. -->
+            <div class="progress mx-auto mb-3" style="height:18px;max-width:420px;border-radius:4px;">
+                <div class="progress-bar progress-bar-striped progress-bar-animated bg-primary" id="ocr-modal-progress-bar" style="width:0%;min-width:2.6rem"><span id="ocr-modal-percent" class="fw-semibold" style="font-size:.7rem">0%</span></div>
             </div>
-            <div class="fs-12 text-muted" id="ocr-stage-subtext">Step 1 of 2: Uploading &amp; processing text</div>
+            <div class="fs-12 text-muted" id="ocr-stage-subtext">Step 1 of 2: Uploading the file</div>
         </div>
 
         <!-- Stage 3: Extracted Results, Metadata & Duplicate Alerts -->
@@ -1385,7 +1386,8 @@
         document.getElementById('result-stage').style.display = 'none';
         document.getElementById('ocr-error-stage').style.display = 'none';
         document.getElementById('ocr-stage').style.display = 'block';
-        document.getElementById('ocr-modal-progress-bar').style.width = '0%';
+        docSetProgress(0);
+        document.getElementById('ocr-stage-subtext').textContent = 'Step 1 of 2: Uploading the file';
         document.getElementById('ocr-stage-heading').textContent = 'Uploading…';
         document.getElementById('ocr-stage-detail').textContent = uploadingDetailText || 'Sending the file to the server.';
 
@@ -1394,7 +1396,7 @@
         xhr.upload.addEventListener('progress', function (e) {
             if (!e.lengthComputable) return;
             var pct = Math.round((e.loaded / e.total) * 100);
-            document.getElementById('ocr-modal-progress-bar').style.width = pct + '%';
+            docSetProgress(pct);
         });
         xhr.onload = function () {
             var data;
@@ -1405,8 +1407,10 @@
             }
             // Store the jobId — used by saveDocument() and the modal-close handler.
             currentJobId = data.jobId;
-            document.getElementById('ocr-stage-heading').textContent = 'OCR Processing…';
-            document.getElementById('ocr-stage-detail').textContent = 'Extracting text and metadata. Please wait.';
+            document.getElementById('ocr-stage-heading').textContent = 'Reading the document…';
+            document.getElementById('ocr-stage-detail').textContent = 'Extracting text and details. Please wait.';
+            document.getElementById('ocr-stage-subtext').textContent = 'Step 2 of 2: Reading the document';
+            docSetProgress(0);
             pollDocOcrStatus(data.jobId);
         };
         xhr.onerror = function () { docOcrFail('Network error while uploading the document.'); };
@@ -1492,12 +1496,31 @@
         });
     });
 
+    // Bar + percentage inside it, always the same number (2026-11-30).
+    function docSetProgress(pct) {
+        var p = Math.max(0, Math.min(100, Math.round(pct || 0)));
+        document.getElementById('ocr-modal-progress-bar').style.width = p + '%';
+        document.getElementById('ocr-modal-percent').textContent = p + '%';
+    }
+    // Shows which engine is actually reading the file (server job stage), instead of a fixed "OCR Processing".
+    function docShowStage(stage) {
+        stage = String(stage || '');
+        var heading = 'Reading the document…', detail = 'Extracting text and details. Please wait.';
+        if (stage === 'ai-reading-document') { heading = 'Reading with AI (Gemini)…'; detail = 'Gemini is reading the document and finding its details.'; }
+        else if (stage === 'ai-fallback-ocr' || stage.indexOf('ocr-') === 0 || stage === 'rendering-pdf-pages' || stage.indexOf('preprocessing') === 0) { heading = 'Reading text (OCR)…'; detail = 'Gemini was unavailable, so the backup text reader is used.'; }
+        else if (stage === 'combining-photos') { heading = 'Combining photos…'; detail = 'Putting the selected photos together as one document.'; }
+        else if (stage === 'extracting-fields' || stage === 'extracting-text-layer' || stage === 'extracting-docx-text') { heading = 'Finding the details…'; detail = 'Almost done.'; }
+        document.getElementById('ocr-stage-heading').textContent = heading;
+        document.getElementById('ocr-stage-detail').textContent = detail;
+    }
+
     function pollDocOcrStatus(jobId) {
         fetch('/api/ocr/status/' + jobId)
             .then(function (r) { return r.json(); })
             .then(function (data) {
                 if (!data.success) { docOcrFail(data.error || 'Job not found.'); return; }
-                document.getElementById('ocr-modal-progress-bar').style.width = (data.progress || 0) + '%';
+                docSetProgress(data.progress || 0);
+                docShowStage(data.stage);
 
                 if (data.status === 'error') {
                     // OCR failed — the temp file has been deleted server-side; nothing was saved.

@@ -1025,6 +1025,16 @@
             <button type="button" class="btn btn-primary px-3 fs-13" id="dr-draft-upload-btn" onclick="uploadDRDraftDocument()">
               <i class="ri-upload-2-line me-1"></i>Upload Version
             </button>
+            <!-- 2026-11-30: a file matching one already in the Document Library is HELD by the server
+                 (duplicateFound) — previously this screen ignored that, showed "New draft version uploaded."
+                 and the file never appeared on the draft. Same Upload Anyway / Cancel flow as the
+                 Partnership Request draft. -->
+            <div id="dr-draft-duplicate-box" class="alert alert-warning mt-2 mb-0 py-2 fs-13" style="display:none">
+              <div class="fw-semibold mb-1"><i class="ri-error-warning-line me-1"></i><span id="dr-draft-duplicate-heading"></span></div>
+              <div id="dr-draft-duplicate-matches" class="mb-2"></div>
+              <button type="button" class="btn btn-sm btn-warning" onclick="drAcknowledgeDuplicateAndContinue()">Upload Anyway</button>
+              <button type="button" class="btn btn-sm btn-light" onclick="drCancelDuplicateUpload()">Cancel</button>
+            </div>
             <p class="text-muted fs-12 mt-2 mb-0">A file, a linked existing document, a note, or any combination — at least one is required. A new file (PDF, JPG, PNG, or DOCX, max 10MB) is archived to the Document Library; collaborators are notified automatically.</p>
           </div>
           <div id="dr-draft-closed-note" class="alert alert-secondary fs-13 mb-0" style="display:none;">
@@ -1179,7 +1189,15 @@
             <input type="text" class="form-control" id="dr-select-existing-search" oninput="renderDrSelectExistingList()">
             <i class="ri-search-line search-icon"></i>
           </div>
-          <div id="dr-select-existing-list" class="list-group" style="max-height:360px;overflow-y:auto;"></div>
+          <div id="dr-select-existing-list" class="list-group dr-select-list" style="max-height:360px;overflow-y:auto;overflow-x:hidden;"></div>
+          <style>
+            /* 2026-11-30: long document types/institutions wrap instead of overflowing sideways, and the draft
+               window underneath is shaded so this stacked window no longer looks overlapped with it. */
+            .dr-select-list .list-group-item { overflow-wrap: anywhere; }
+            .dr-select-list .dr-sel-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .4rem; }
+            .dr-select-list .dr-sel-title .badge { white-space: normal; text-align: left; line-height: 1.35; max-width: 100%; }
+            #dr-select-existing-modal { background: rgba(15, 23, 42, .45); }
+          </style>
           <div class="text-muted fs-12 mt-2 d-none" id="dr-select-existing-empty">No documents found in your Document Library.</div>
         </div>
         <div class="modal-footer">
@@ -2673,10 +2691,10 @@
         const checked = drLinkedDocumentIds.includes(d.id);
         return `<label class="list-group-item d-flex align-items-start gap-2" style="cursor:pointer;">
             <input type="checkbox" class="form-check-input flex-shrink-0 mt-1" ${checked ? 'checked' : ''} onchange="toggleDrLinkedDoc(${d.id}, this.checked)">
-            <span class="flex-grow-1">
-              <span class="fw-semibold fs-13">${escapeHtml(d.title || 'Untitled Document')}</span>
-              <span class="badge bg-primary-subtle text-primary fs-10 ms-1">${escapeHtml(d.type || 'Document')}</span>
-              <br><span class="text-muted fs-12">${escapeHtml(d.institution || d.partner || '—')} &middot; ${escapeHtml(d.date || '—')} &middot; uploaded by ${escapeHtml(d.uploadedBy || 'Unknown')}</span>
+            <span class="flex-grow-1 min-w-0">
+              <span class="dr-sel-title"><span class="fw-semibold fs-13">${escapeHtml(d.title || 'Untitled Document')}</span>
+              <span class="badge bg-primary-subtle text-primary fs-10">${escapeHtml(d.type || 'Document')}</span></span>
+              <span class="d-block text-muted fs-12 mt-1">${escapeHtml(d.institution || d.partner || '—')} &middot; ${escapeHtml(d.date || '—')} &middot; uploaded by ${escapeHtml(d.uploadedBy || 'Unknown')}</span>
             </span>
           </label>`;
       }).join('');
@@ -2722,27 +2740,74 @@
       if (file) formData.append('document', file);
       formData.append('note', note);
       if (drLinkedDocumentIds.length) formData.append('documentIds', JSON.stringify(drLinkedDocumentIds));
+      document.getElementById('dr-draft-duplicate-box').style.display = 'none';
       try {
         const res = await CIPRMS.api('/api/document-requests/' + currentDRId + '/documents', { method: 'POST', body: formData, quiet: true });
         if (!res.ok) throw new Error(res.error || 'Upload failed.');
         const data = res.data;
-        const idx = drData.findIndex(x => x.id === currentDRId);
-        if (idx !== -1 && data.request) drData[idx] = data.request;
-        renderDRDraftTimeline(drData.find(x => x.id === currentDRId));
-        renderDR();
-        updateStats();
-        fileInput.value = '';
-        if (window.drDraftDropzone) window.drDraftDropzone.removeFile();
-        noteInput.value = '';
-        drLinkedDocumentIds = [];
-        renderDrLinkedChips();
-        showToast('<i class="ri-checkbox-circle-line me-1"></i>New draft version uploaded.', '#0ab39c');
+        if (data.duplicateFound) {   // file held by the server until Upload Anyway / Cancel
+          drRenderDraftDuplicateWarning(data);
+          return;
+        }
+        drFinishDraftUpload(data);
       } catch (e) {
         showToast('<i class="ri-error-warning-line me-1"></i>' + e.message, '#f06548');
       } finally {
         btn.disabled = false;
         btn.innerHTML = originalBtnHtml;
       }
+    }
+
+    // Shared by a plain upload and by "Upload Anyway" — refreshes the cached request, timeline and stats, resets the form.
+    function drFinishDraftUpload(data) {
+      const idx = drData.findIndex(x => x.id === currentDRId);
+      // The generic pending-upload accept route passes finishUpload()'s own result through, where it is `updated`.
+      const updatedRequest = data.request || data.updated;
+      if (idx !== -1 && updatedRequest) drData[idx] = updatedRequest;
+      renderDRDraftTimeline(drData.find(x => x.id === currentDRId));
+      renderDR();
+      updateStats();
+      document.getElementById('dr-draft-file').value = '';
+      if (window.drDraftDropzone) window.drDraftDropzone.removeFile();
+      document.getElementById('dr-draft-note').value = '';
+      drLinkedDocumentIds = [];
+      renderDrLinkedChips();
+      showToast('<i class="ri-checkbox-circle-line me-1"></i>New draft version uploaded.', '#0ab39c');
+    }
+    var drDraftPendingId = null;
+    function drRenderDraftDuplicateWarning(data) {
+      drDraftPendingId = data.pendingId;
+      document.getElementById('dr-draft-duplicate-heading').textContent = data.matchLevel === 'exact'
+        ? 'This file already exists in the Document Library.' : 'This document looks similar to existing documents.';
+      const list = document.getElementById('dr-draft-duplicate-matches');
+      list.innerHTML = (data.genericOnly || !data.matches || !data.matches.length)
+        ? '<span class="text-muted">A similar document may already exist.</span>'
+        : data.matches.map(m => '<div>• ' + escapeHtml(m.title || 'Untitled Document') + (m.institution ? ' — ' + escapeHtml(m.institution) : '') + '</div>').join('') +
+          '<div class="text-muted mt-1">Tip: to reuse an existing file without a new copy, pick it with <strong>Browse Document Library</strong> instead.</div>';
+      document.getElementById('dr-draft-duplicate-box').style.display = '';
+    }
+    async function drAcknowledgeDuplicateAndContinue() {
+      if (!drDraftPendingId) return;
+      const pendingId = drDraftPendingId;
+      drDraftPendingId = null;
+      document.getElementById('dr-draft-duplicate-box').style.display = 'none';
+      try {
+        const res = await CIPRMS.api('/api/uploads/pending/' + pendingId + '/accept', { method: 'POST', quiet: true });
+        if (!res.ok) throw new Error(res.error || 'Upload failed.');
+        drFinishDraftUpload(res.data);
+      } catch (e) {
+        showToast('<i class="ri-error-warning-line me-1"></i>' + e.message, '#f06548');
+      }
+    }
+    function drCancelDuplicateUpload() {
+      if (drDraftPendingId) {
+        CIPRMS.api('/api/uploads/pending/' + drDraftPendingId + '/cancel', { method: 'POST', quiet: true }).catch(() => {});
+        drDraftPendingId = null;
+      }
+      document.getElementById('dr-draft-duplicate-box').style.display = 'none';
+      document.getElementById('dr-draft-file').value = '';
+      if (window.drDraftDropzone) window.drDraftDropzone.removeFile();
+      showToast('Upload cancelled — nothing was attached.');
     }
 
     function openDraftModal(uid) {

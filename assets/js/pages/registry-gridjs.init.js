@@ -733,6 +733,7 @@ function loadPartnerships(live) {
         locationResolvedName: p.locationResolvedName, locationResolvedAt: p.locationResolvedAt
       };
     });
+    renderNatureFilter();
     if (live) { applyFilter(); } else { filtered = partnerships.slice(); if (!applyStatusFromQuery()) buildGrid(); }
   });
 }
@@ -793,34 +794,104 @@ function daysBadgeHtml(d, s) { return CIPRMS_STATUS_COLORS.daysLeftBadgeHtml(d, 
 // DSS Smart Alerts — ported from the former separate Monitoring/Lifecycle
 // page (2026-09-05 consolidation); same data source (`partnerships`), so the
 // advice always matches what the Partnership Registry table below shows.
+// "3294 days" → "about 9 years" (DSS wording, 2026-11-30).
+function dssHumanDays(n) {
+  n = Math.abs(n);
+  if (n < 1) return 'today';
+  if (n < 45) return n + ' day' + (n === 1 ? '' : 's');
+  if (n < 365) { var m = Math.round(n / 30.4); return 'about ' + m + ' month' + (m === 1 ? '' : 's'); }
+  var y = Math.round(n / 365);
+  return 'about ' + y + ' year' + (y === 1 ? '' : 's');
+}
+// One-click: filter the table above to one status and bring it into view.
+function dssShowStatus(status) {
+  var sel = document.getElementById('reg-status');
+  if (!sel) return;
+  sel.value = status;
+  applyFilter();
+  var grid = document.getElementById('reg-grid');
+  if (grid && grid.scrollIntoView) grid.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
 function renderDssAlerts() {
   var expiringSoon = partnerships.filter(function(p){ return p.status==='Expiring Soon'; }).sort(function(a,b){ return a.days-b.days; });
   var expired = partnerships.filter(function(p){ return p.status==='Expired'; });
+  var total = partnerships.length;
+  var nActive = partnerships.filter(function(p){ return p.status==='Active'; }).length;
+  function show(id, on) { var el = document.getElementById(id); if (el) el.style.display = on ? '' : 'none'; }
 
   var actionEl = document.getElementById('dss-action-text');
   if (actionEl) {
     if (expiringSoon.length) {
       var soonest = expiringSoon[0];
-      actionEl.innerHTML = '<span class="fw-semibold">Action Required:</span> '
-        + escapeHtml(soonest.inst) + ' ' + escapeHtml(soonest.type) + ' expires in <strong>' + soonest.days + ' day' + (soonest.days===1?'':'s') + '</strong>. '
-        + (expiringSoon.length > 1 ? (expiringSoon.length-1) + ' other partnership' + (expiringSoon.length>2?'s are':' is') + ' also expiring within 90 days.' : 'Consider initiating renewal.');
+      actionEl.innerHTML = '<strong>' + escapeHtml(soonest.inst) + '</strong> (' + escapeHtml(soonest.type || 'Agreement') + ') expires in <strong>'
+        + soonest.days + ' day' + (soonest.days===1?'':'s') + '</strong>. '
+        + (expiringSoon.length > 1
+            ? (expiringSoon.length-1) + ' more partnership' + (expiringSoon.length>2?'s expire':' expires') + ' within 90 days — start renewal early.'
+            : 'Start the renewal now.');
     } else {
-      actionEl.textContent = 'No partnerships are currently expiring within the next 90 days.';
+      actionEl.textContent = 'Nothing is expiring in the next 90 days.';
     }
+    show('dss-action-btn', expiringSoon.length > 0);
   }
 
   var reviewEl = document.getElementById('dss-review-text');
   if (reviewEl) {
     if (expired.length) {
       var mostOverdue = expired.slice().sort(function(a,b){ return a.days-b.days; })[0];
-      var overdueDays = Math.abs(mostOverdue.days);
-      reviewEl.innerHTML = '<span class="fw-semibold">Review Suggested:</span> '
-        + escapeHtml(mostOverdue.inst) + ' ' + escapeHtml(mostOverdue.type) + ' expired ' + overdueDays + ' day' + (overdueDays===1?'':'s') + ' ago. '
-        + (expired.length > 1 ? (expired.length-1) + ' other expired partnership' + (expired.length>2?'s remain':' remains') + ' unrenewed.' : 'Renew or archive this record.');
+      reviewEl.innerHTML = '<strong>' + escapeHtml(mostOverdue.inst) + '</strong> (' + escapeHtml(mostOverdue.type || 'Agreement') + ') expired <strong>'
+        + dssHumanDays(mostOverdue.days) + ' ago</strong>. '
+        + (expired.length > 1
+            ? (expired.length-1) + ' more expired partnership' + (expired.length>2?'s are':' is') + ' not renewed — renew or archive them.'
+            : 'Renew or archive this record.');
     } else {
-      reviewEl.textContent = 'No expired partnerships currently require review.';
+      reviewEl.textContent = 'No expired partnerships need review.';
     }
+    show('dss-review-btn', expired.length > 0);
   }
+
+  // Overall Health — active rate with a plain recommendation; the card edge turns orange/red as it drops.
+  var healthEl = document.getElementById('dss-health-text'), healthCard = document.getElementById('dss-health-row');
+  if (healthEl) {
+    var rate = total ? Math.round(nActive / total * 100) : 0;
+    var msg, cls = '';
+    if (!total) msg = 'No partnerships recorded yet.';
+    else if (rate >= 70) msg = '<strong>' + rate + '%</strong> of partnerships are active — the registry is in good shape.';
+    else if (rate >= 40) { msg = '<strong>' + rate + '%</strong> of partnerships are active. Prioritise renewals to keep linkages current.'; cls = 'dss-health-warn'; }
+    else { msg = 'Only <strong>' + rate + '%</strong> of partnerships are active (' + nActive + ' of ' + total + '). Plan a renewal drive for the expired agreements.'; cls = 'dss-health-bad'; }
+    healthEl.innerHTML = msg;
+    if (healthCard) healthCard.className = 'dss-card' + (cls ? ' ' + cls : '');
+  }
+}
+
+// ── Nature filter (2026-11-30) — same list as the Document Library's Nature filter ──
+// The Partnership Request natures in their usual order, plus any other nature actually found on a record
+// (alphabetically), with "Other" always last. A partnership can hold one nature or several (array).
+var MON_NATURES = ['Research', 'Student Exchange', 'Joint Program', 'Faculty Development', 'Technology Transfer', 'Community Outreach', 'Other'];
+function natureListOf(p) {
+  var n = p && p.nature;
+  return (Array.isArray(n) ? n : (n ? [n] : [])).map(function (x) { return String(x).trim(); }).filter(Boolean);
+}
+function renderNatureFilter() {
+  var sel = document.getElementById('reg-nature');
+  if (!sel) return;
+  var current = sel.value;
+  var extra = {};
+  partnerships.forEach(function (p) {
+    natureListOf(p).forEach(function (n) { if (MON_NATURES.indexOf(n) === -1) extra[n] = true; });
+  });
+  var list = MON_NATURES.slice(0, -1).concat(Object.keys(extra).sort(), ['Other']);
+  sel.innerHTML = '<option value="">All</option>' + list.map(function (n) {
+    return '<option value="' + escapeHtml(n) + '">' + escapeHtml(n) + '</option>';
+  }).join('');
+  sel.value = list.indexOf(current) !== -1 ? current : '';
+}
+// "Other" also covers partnerships with no nature recorded (same as the Document Library).
+function matchesNature(p, nat) {
+  if (!nat) return true;
+  var list = natureListOf(p);
+  if (nat === 'Other') return !list.length || list.indexOf('Other') !== -1;
+  return list.indexOf(nat) !== -1;
 }
 
 function applyFilter() {
@@ -828,12 +899,14 @@ function applyFilter() {
   var typ = document.getElementById('reg-type').value;
   // Category and Region filters were removed from Monitoring (2026-11-27), Unit on 2026-11-30.
   var st  = document.getElementById('reg-status').value;
+  var nat = (document.getElementById('reg-nature') || {}).value || '';
   var yrs = document.getElementById('reg-yr-signed').value;
   var yre = document.getElementById('reg-yr-exp').value;
   filtered = partnerships.filter(function(p) {
     return (!q   || p.inst.toLowerCase().includes(q) || p.country.toLowerCase().includes(q))
         && (!typ || p.type === typ)
         && (!st  || p.status === st)
+        && matchesNature(p, nat)
         && (!yrs || p.startYear == yrs)
         && (!yre || p.endYear == yre);
   });
@@ -842,7 +915,7 @@ function applyFilter() {
 }
 
 function clearFilters() {
-  ['reg-search','reg-type','reg-status','reg-yr-signed','reg-yr-exp'].forEach(function(id) {
+  ['reg-search','reg-type','reg-status','reg-nature','reg-yr-signed','reg-yr-exp'].forEach(function(id) {
     var el = document.getElementById(id); if (el) el.value = '';
   });
   applyFilter();
@@ -866,6 +939,9 @@ function monitoringGenerateReport() {
   if (yrSigned) params.set('yearSigned', yrSigned);
   if (yrExpiry) params.set('yearExpiry', yrExpiry);
   if (status) params.set('status', status);
+  // Nature carries over too (2026-11-30). "Other" has no single stored value to match, so it is left out.
+  var natureSel = (document.getElementById('reg-nature') || {}).value;
+  if (natureSel && natureSel !== 'Other') params.set('nature', natureSel);
 
   _monReportParams = new URLSearchParams(params);   // kept for Export PDF / Export Excel in the preview
   var modalEl = document.getElementById('monReportPreviewModal');
@@ -1048,23 +1124,37 @@ function buildGrid() {
   setText('ov-moa',nMOA); setText('ov-mou',nMOU); setText('ov-intl',nIntl); setText('ov-local',nLocal);
   var activeBar=document.getElementById('ov-active-bar'), moaBar=document.getElementById('ov-moa-bar'), mouBar=document.getElementById('ov-mou-bar');
   if(activeBar) activeBar.style.width = activeRate+'%';
-  if(moaBar) moaBar.style.width = total ? Math.round(nMOA/total*100)+'%' : '0%';
-  if(mouBar) mouBar.style.width = total ? Math.round(nMOU/total*100)+'%' : '0%';
+  // MOA / MOU and International / Local are split bars (2026-11-30): each pair shares one bar, sized by its share.
+  var typed = nMOA + nMOU, placed = nIntl + nLocal;
+  if(moaBar) moaBar.style.width = typed ? (nMOA/typed*100)+'%' : '0%';
+  if(mouBar) mouBar.style.width = typed ? (nMOU/typed*100)+'%' : '0%';
+  var intlBar=document.getElementById('ov-intl-bar'), localBar=document.getElementById('ov-local-bar');
+  if(intlBar) intlBar.style.width = placed ? (nIntl/placed*100)+'%' : '0%';
+  if(localBar) localBar.style.width = placed ? (nLocal/placed*100)+'%' : '0%';
 
   // Urgent (Section 4) — one list, days-based (soonest/most-overdue first),
   // sourced from the same `partnerships` array as everything else on this page.
-  var urgent = partnerships.filter(function(p){ return p.status==='Expiring Soon'||p.status==='Expired'; })
-    .sort(function(a,b){ return a.days-b.days; })
-    .slice(0,7);
+  var urgentAll = partnerships.filter(function(p){ return p.status==='Expiring Soon'||p.status==='Expired'; })
+    .sort(function(a,b){ return a.days-b.days; });
+  // Every urgent partnership is listed; the box scrolls (2026-11-30 — was capped at the first 7).
+  var urgent = urgentAll;
+  setText('urgent-count', urgentAll.length ? String(urgentAll.length) : '');
   var ul = document.getElementById('urgent-list');
+  // Each row: institution, type badge, how long ago / how soon, and the SAME status pill the table uses.
   if (ul) ul.innerHTML = urgent.length===0
-    ? '<li class="list-group-item px-3 py-2 text-muted fs-12">No urgent partnerships.</li>'
+    ? '<div class="text-muted fs-12 p-3"><i class="ri-checkbox-circle-line text-success me-1"></i>No urgent partnerships.</div>'
     : urgent.map(function(p){
-        var critical = p.status==='Expired' || p.days<=14;
-        var dot = critical ? 'bg-danger' : 'bg-warning';
-        var sub = critical ? 'text-danger' : 'text-warning';
-        var label = p.status==='Expired' ? 'Expired' : (p.days+' days');
-        return '<li class="list-group-item px-3 py-2"><div class="d-flex align-items-center gap-2"><span class="badge '+dot+' rounded-circle p-1">&nbsp;</span><div><div class="fw-semibold fs-13">'+escapeHtml(p.inst)+'</div><div class="text-muted fs-12">'+escapeHtml(p.type)+' &middot; <strong class="'+sub+'">'+label+'</strong></div></div></div></li>';
+        var d = typeof p.days === 'number' ? p.days : null;
+        var when = p.status==='Expired'
+          ? (d !== null ? 'Expired ' + Math.abs(d) + ' day' + (Math.abs(d)===1?'':'s') + ' ago' : 'Expired')
+          : (d !== null ? 'Expires in ' + d + ' day' + (d===1?'':'s') : 'Expiring soon');
+        var pill = (window.CIPRMS_STATUS_COLORS && CIPRMS_STATUS_COLORS.statusBadgeHtml)
+          ? CIPRMS_STATUS_COLORS.statusBadgeHtml(p.status, d)
+          : '<span class="badge bg-danger">'+escapeHtml(p.status)+'</span>';
+        return '<div class="mi-urgent-row">' +
+          '<div class="flex-grow-1 min-w-0"><div class="mi-inst" title="'+escapeHtml(p.inst)+'">'+escapeHtml(p.inst)+'</div>' +
+          '<div class="mi-sub"><span class="badge bg-light text-body border me-1">'+escapeHtml(p.type||'—')+'</span>'+when+'</div></div>' +
+          '<div class="flex-shrink-0">'+pill+'</div></div>';
       }).join('');
 
   renderDssAlerts();

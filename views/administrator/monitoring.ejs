@@ -291,6 +291,14 @@
               <option value="">All</option><option>Active</option><option>Expiring Soon</option><option>Expired</option>
             </select>
           </div>
+          <!-- Nature (2026-11-30) — same list as the Document Library's Nature filter: the Partnership Request
+               natures plus any other nature found on a record (filled by renderNatureFilter()). -->
+          <div class="mon-filter-item mon-filter-wide">
+            <label class="form-label fs-12 mb-1">Nature</label>
+            <select class="form-select" id="reg-nature" onchange="applyFilter()">
+              <option value="">All</option><option>Research</option><option>Student Exchange</option><option>Joint Program</option><option>Faculty Development</option><option>Technology Transfer</option><option>Community Outreach</option><option>Other</option>
+            </select>
+          </div>
           <div class="mon-filter-item">
             <label class="form-label fs-12 mb-1">Yr Signed</label>
             <select class="form-select" id="reg-yr-signed" onchange="applyFilter()">
@@ -345,60 +353,62 @@
         <div class="card-body">
           <div class="row g-3">
 
-            <!-- Overview -->
+            <!-- Overview (redesigned 2026-11-30): KPI tiles + split bars. Same ids as before (buildGrid()). -->
             <div class="col-lg-4">
-              <h6 class="fw-semibold mb-2">Overview</h6>
-              <div class="d-flex justify-content-between mb-2">
-                <span class="text-muted fs-13">Total Agreements</span>
-                <span class="fw-bold text-dark" id="ov-total">—</span>
+              <h6 class="mi-title"><i class="ri-pie-chart-2-line"></i>Overview</h6>
+              <div class="mi-tiles">
+                <div class="mi-tile mi-tile-wide"><span class="mi-ico bg-primary-subtle text-primary"><i class="ri-file-list-3-line"></i></span><div><div class="mi-num" id="ov-total">—</div><div class="mi-lbl">Total Agreements</div></div></div>
+                <div class="mi-tile"><span class="mi-ico bg-success-subtle text-success"><i class="ri-checkbox-circle-line"></i></span><div><div class="mi-num text-success" id="ov-active">—</div><div class="mi-lbl">Active</div></div></div>
+                <div class="mi-tile"><span class="mi-ico bg-danger-subtle text-danger"><i class="ri-close-circle-line"></i></span><div><div class="mi-num text-danger" id="ov-expired">—</div><div class="mi-lbl">Expired</div></div></div>
+                <div class="mi-tile"><span class="mi-ico mi-ico-critical"><i class="ri-alarm-warning-line"></i></span><div><div class="mi-num mi-critical" id="ov-expiring30">—</div><div class="mi-lbl">Expiring &le; 30 days</div></div></div>
+                <div class="mi-tile"><span class="mi-ico mi-ico-expiring"><i class="ri-time-line"></i></span><div><div class="mi-num text-expiring" id="ov-expiring90">—</div><div class="mi-lbl">Expiring &le; 90 days</div></div></div>
               </div>
-              <div class="d-flex justify-content-between mb-2">
-                <span class="text-muted fs-13">Active</span>
-                <span class="fw-bold text-success" id="ov-active">—</span>
+
+              <div class="mi-bar-row">
+                <div class="d-flex justify-content-between"><span class="mi-lbl">Active rate</span><span class="fw-bold text-success fs-13" id="ov-active-rate">—</span></div>
+                <div class="progress mi-progress"><div class="progress-bar bg-success" id="ov-active-bar" style="width:0%"></div></div>
               </div>
-              <div class="d-flex justify-content-between mb-2">
-                <span class="text-muted fs-13">Expiring &le; 30d</span>
-                <span class="fw-bold text-danger" id="ov-expiring30">—</span>
+              <div class="mi-bar-row">
+                <div class="d-flex justify-content-between"><span class="mi-lbl"><span class="mi-dot bg-primary"></span>MOA <strong class="text-body" id="ov-moa">—</strong></span><span class="mi-lbl">MOU <strong class="text-body" id="ov-mou">—</strong><span class="mi-dot bg-info ms-1"></span></span></div>
+                <div class="progress mi-progress"><div class="progress-bar bg-primary" id="ov-moa-bar" style="width:0%"></div><div class="progress-bar bg-info" id="ov-mou-bar" style="width:0%"></div></div>
               </div>
-              <div class="d-flex justify-content-between mb-2">
-                <span class="text-muted fs-13">Expiring &le; 90d</span>
-                <span class="fw-bold text-expiring" id="ov-expiring90">—</span>
-              </div>
-              <div class="d-flex justify-content-between mb-3">
-                <span class="text-muted fs-13">Expired</span>
-                <span class="fw-bold text-danger" id="ov-expired">—</span>
-              </div>
-              <div class="mb-2">
-                <div class="d-flex justify-content-between fs-12 mb-1">
-                  <span class="text-muted">Active rate</span><span class="fw-bold text-success" id="ov-active-rate">—</span>
-                </div>
-                <div class="progress" style="height:6px"><div class="progress-bar bg-success" id="ov-active-bar" style="width:0%"></div></div>
-              </div>
-              <div class="mb-2">
-                <div class="d-flex justify-content-between fs-12 mb-1">
-                  <span class="text-muted">MOA</span><span class="fw-bold text-primary" id="ov-moa">—</span>
-                </div>
-                <div class="progress" style="height:6px"><div class="progress-bar bg-primary" id="ov-moa-bar" style="width:0%"></div></div>
-              </div>
-              <div class="mb-3">
-                <div class="d-flex justify-content-between fs-12 mb-1">
-                  <span class="text-muted">MOU</span><span class="fw-bold text-info" id="ov-mou">—</span>
-                </div>
-                <div class="progress" style="height:6px"><div class="progress-bar bg-info" id="ov-mou-bar" style="width:0%"></div></div>
-              </div>
-              <div class="d-flex justify-content-between pt-2 border-top fs-13">
-                <span class="text-muted">International <strong class="text-primary" id="ov-intl">—</strong></span>
-                <span class="text-muted">Local <strong class="text-warning" id="ov-local">—</strong></span>
+              <div class="mi-bar-row">
+                <div class="d-flex justify-content-between"><span class="mi-lbl"><span class="mi-dot mi-bg-intl"></span>International <strong class="text-body" id="ov-intl">—</strong></span><span class="mi-lbl">Local <strong class="text-body" id="ov-local">—</strong><span class="mi-dot bg-warning ms-1"></span></span></div>
+                <div class="progress mi-progress"><div class="progress-bar mi-bg-intl" id="ov-intl-bar" style="width:0%"></div><div class="progress-bar bg-warning" id="ov-local-bar" style="width:0%"></div></div>
               </div>
             </div>
 
-            <!-- Urgent (single list — sourced from the same partnership data as the table above) -->
+            <!-- Urgent (redesigned 2026-11-30) — soonest / most overdue first, same status pills as the table. -->
             <div class="col-lg-4">
-              <h6 class="fw-semibold mb-2"><i class="ri-error-warning-line text-warning me-1"></i>Urgent</h6>
-              <ul class="list-group list-group-flush" id="urgent-list">
-                <li class="list-group-item px-3 py-3 text-muted fs-12">Loading…</li>
-              </ul>
+              <h6 class="mi-title"><i class="ri-error-warning-line text-warning"></i>Urgent <span class="badge bg-danger-subtle text-danger ms-auto" id="urgent-count"></span></h6>
+              <div class="mi-urgent" id="urgent-list">
+                <div class="text-muted fs-12 p-3">Loading…</div>
+              </div>
             </div>
+
+            <style>
+              .mi-title { display: flex; align-items: center; gap: .4rem; font-weight: 600; font-size: .9rem; margin-bottom: .75rem; }
+              .mi-title > i { font-size: 1.05rem; color: var(--vz-primary, #405189); }
+              .mi-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin-bottom: 1rem; }
+              .mi-tile { display: flex; align-items: center; gap: .6rem; padding: .6rem .7rem; border: 1px solid var(--vz-border-color, #e9ebec); border-radius: .5rem; background: var(--vz-card-bg, #fff); }
+              .mi-tile-wide { grid-column: 1 / -1; }
+              .mi-ico { width: 34px; height: 34px; border-radius: .45rem; display: inline-flex; align-items: center; justify-content: center; font-size: 1.05rem; flex-shrink: 0; }
+              .mi-ico-critical { background: rgba(220, 79, 11, .12); color: #dc4f0b; }
+              .mi-ico-expiring { background: rgba(249, 115, 22, .12); color: #f97316; }
+              .mi-critical { color: #dc4f0b; }
+              .mi-num { font-size: 1.15rem; font-weight: 700; line-height: 1.1; }
+              .mi-lbl { font-size: .75rem; color: var(--vz-secondary-color, #878a99); }
+              .mi-bar-row { margin-bottom: .7rem; }
+              .mi-progress { height: 8px; margin-top: .3rem; border-radius: 4px; }
+              .mi-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: .3rem; vertical-align: middle; }
+              .mi-bg-intl { background-color: #405189 !important; }
+              .mi-urgent { border: 1px solid var(--vz-border-color, #e9ebec); border-radius: .5rem; max-height: 380px; overflow-y: auto; overflow-x: hidden; }
+              .mi-urgent-row { display: flex; align-items: center; gap: .6rem; padding: .55rem .75rem; border-bottom: 1px solid var(--vz-border-color, #e9ebec); }
+              .mi-urgent-row:last-child { border-bottom: 0; }
+              .mi-urgent-row:hover { background: var(--vz-light, #f3f6f9); }
+              .mi-urgent-row .mi-inst { font-weight: 600; font-size: .8125rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+              .mi-urgent-row .mi-sub { font-size: .72rem; color: var(--vz-secondary-color, #878a99); }
+            </style>
 
             <!-- DSS Smart Alerts — Administrator only, unchanged from the prior Monitoring page (removed
                  for Auth. Personnel 2026-07-23, alongside their loss of Reports access, which is what
@@ -406,21 +416,50 @@
             <%# Administrator and CIRL Staff (both have Reports, which the button opens). %>
             <% if (typeof user !== 'undefined' && user && ['Administrator', 'Staff'].includes(user.role)) { %>
             <div class="col-lg-4">
-              <div class="bg-primary-subtle border border-primary text-primary rounded p-3 h-100">
-                <h6 class="fw-semibold mb-2 text-primary"><i class="ri-robot-2-line me-1"></i> DSS Smart Alerts</h6>
-                <p class="mb-2 fs-13"><strong>Decision Support System is active.</strong></p>
-                <div class="d-flex gap-2 mb-3 align-items-start fs-13" id="dss-action-row">
-                  <i class="ri-lightbulb-flash-line fs-16 mt-1"></i>
-                  <div id="dss-action-text">Loading…</div>
+              <!-- DSS Smart Alerts (redesigned 2026-11-30): one card per insight with a colour edge, readable
+                   durations, and one-click filters for the table above. Same ids as before (renderDssAlerts()). -->
+              <div class="dss-box h-100">
+                <div class="dss-head">
+                  <span class="dss-head-ico"><i class="ri-robot-2-line"></i></span>
+                  <span class="fw-semibold">DSS Smart Alerts</span>
+                  <span class="badge bg-success-subtle text-success ms-auto"><span class="dss-live"></span>Active</span>
                 </div>
-                <div class="d-flex gap-2 align-items-start fs-13" id="dss-review-row">
-                  <i class="ri-alert-line fs-16 mt-1"></i>
-                  <div id="dss-review-text">Loading…</div>
+                <div class="dss-card dss-warn" id="dss-action-row">
+                  <div class="dss-card-head"><i class="ri-lightbulb-flash-line"></i>Action Required</div>
+                  <div class="dss-card-body" id="dss-action-text">Loading…</div>
+                  <button type="button" class="btn btn-sm btn-link p-0 dss-link" id="dss-action-btn" onclick="dssShowStatus('Expiring Soon')" style="display:none">Show expiring <i class="ri-arrow-right-s-line"></i></button>
                 </div>
-                <div class="mt-3 text-end">
-                  <a href="<%= user.role === 'Staff' ? '/staff/reports' : '/reports' %>" class="btn btn-sm btn-primary">View Full DSS Report <i class="ri-arrow-right-line ms-1"></i></a>
+                <div class="dss-card dss-danger" id="dss-review-row">
+                  <div class="dss-card-head"><i class="ri-alert-line"></i>Review Suggested</div>
+                  <div class="dss-card-body" id="dss-review-text">Loading…</div>
+                  <button type="button" class="btn btn-sm btn-link p-0 dss-link" id="dss-review-btn" onclick="dssShowStatus('Expired')" style="display:none">Show expired <i class="ri-arrow-right-s-line"></i></button>
+                </div>
+                <div class="dss-card" id="dss-health-row">
+                  <div class="dss-card-head"><i class="ri-heart-pulse-line"></i>Overall Health</div>
+                  <div class="dss-card-body" id="dss-health-text">Loading…</div>
+                </div>
+                <div class="text-end mt-auto pt-2">
+                  <a href="<%= user.role === 'Staff' ? '/staff/reports' : '/reports' %>?tab=insights" class="btn btn-sm btn-primary">View Full DSS Report <i class="ri-arrow-right-line ms-1"></i></a>
                 </div>
               </div>
+              <style>
+                .dss-box { display: flex; flex-direction: column; gap: .6rem; padding: .9rem; border: 1px solid var(--vz-border-color, #e9ebec); border-radius: .6rem; background: var(--vz-card-bg, #fff); }
+                .dss-head { display: flex; align-items: center; gap: .5rem; font-size: .9rem; }
+                .dss-head-ico { width: 30px; height: 30px; border-radius: .45rem; display: inline-flex; align-items: center; justify-content: center; background: var(--vz-primary-bg-subtle, #e2e5ed); color: var(--vz-primary, #405189); font-size: 1rem; }
+                .dss-live { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; margin-right: .35rem; vertical-align: middle; animation: dssPulse 1.6s ease-in-out infinite; }
+                @keyframes dssPulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+                @media (prefers-reduced-motion: reduce) { .dss-live { animation: none; } }
+                .dss-card { border: 1px solid var(--vz-border-color, #e9ebec); border-left: 4px solid var(--vz-success, #0ab39c); border-radius: .5rem; padding: .55rem .75rem; background: var(--vz-light, #f8f9fa); }
+                .dss-card.dss-warn { border-left-color: #f97316; }
+                .dss-card.dss-danger { border-left-color: var(--vz-danger, #f06548); }
+                .dss-card.dss-health-warn { border-left-color: #f97316; }
+                .dss-card.dss-health-bad { border-left-color: var(--vz-danger, #f06548); }
+                .dss-card-head { display: flex; align-items: center; gap: .35rem; font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--vz-secondary-color, #878a99); margin-bottom: .2rem; }
+                .dss-warn .dss-card-head i { color: #f97316; }
+                .dss-danger .dss-card-head i { color: var(--vz-danger, #f06548); }
+                .dss-card-body { font-size: .8125rem; line-height: 1.45; color: var(--vz-body-color); }
+                .dss-link { font-size: .75rem; font-weight: 600; margin-top: .2rem; text-decoration: none; }
+              </style>
             </div>
             <% } %>
 
@@ -1141,7 +1180,7 @@
 <script src="/velzon/assets/js/shared/status-colors.js?v=20261124c"></script>
 <!-- gridjs init — same script the standalone Registry page used; Monitoring
      is now this page's only home, see docs/SYSTEM_AUDIT_2026-07-16.md -->
-<script src="/velzon/assets/js/pages/registry-gridjs.init.js?v=20261130b"></script>
+<script src="/velzon/assets/js/pages/registry-gridjs.init.js?v=20261130f"></script>
 <!-- App js -->
 <script src="/velzon/assets/js/app.js"></script>
 <script src="/js/ciprms-uploader.js"></script>

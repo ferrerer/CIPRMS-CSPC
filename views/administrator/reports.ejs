@@ -85,6 +85,30 @@
       .ai-stat-tile .ai-stat-value { font-size: 1.15rem; font-weight: 600; line-height: 1.2; }
       .ai-stat-tile .ai-stat-label { font-size: .68rem; text-transform: uppercase; color: var(--vz-secondary-color, #878a99); letter-spacing: .02em; }
       [data-bs-theme="dark"] .ai-stat-tile { background: #262d3d; border-color: rgba(255,255,255,.1); }
+      /* AI Strategic Insights polish (2026-11-30) */
+      .ai-stat-tile { display: flex; align-items: center; gap: .6rem; }
+      .ai-stat-ico { width: 34px; height: 34px; border-radius: .45rem; display: inline-flex; align-items: center; justify-content: center; font-size: 1.05rem; flex-shrink: 0; }
+      .ai-head-ico { width: 40px; height: 40px; border-radius: .6rem; display: inline-flex; align-items: center; justify-content: center; font-size: 1.25rem;
+        background: var(--vz-primary-bg-subtle, #e2e5ed); color: var(--vz-primary, #405189); flex-shrink: 0; }
+      .ai-chip-gemini { display: inline-flex; align-items: center; gap: .25rem; font-size: .7rem; font-weight: 600; padding: .15rem .5rem; border-radius: 999px;
+        background: linear-gradient(90deg, rgba(66,133,244,.12), rgba(155,114,203,.14)); color: #5b4bb5; }
+      .ai-note { display: flex; gap: .6rem; align-items: flex-start; padding: .65rem .9rem; border-radius: .5rem; font-size: .8125rem;
+        background: var(--vz-info-bg-subtle, #e1f3fb); color: var(--vz-body-color); }
+      .ai-note > i { color: var(--vz-info, #299cdb); font-size: 1.05rem; line-height: 1.2; }
+      .ai-panel-title { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--vz-secondary-color, #878a99); margin-bottom: .75rem; }
+      .ai-rank-table thead th { font-size: .72rem; text-transform: uppercase; letter-spacing: .03em; color: var(--vz-secondary-color, #878a99); background: var(--vz-light, #f3f6f9); border-bottom: 0; }
+      .ai-rank-table td { vertical-align: middle; font-size: .8125rem; }
+      .ai-rank { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 24px; border-radius: 50%; font-size: .72rem; font-weight: 700;
+        background: var(--vz-light, #f3f6f9); color: var(--vz-body-color); }
+      .ai-rank.top { background: var(--vz-primary, #405189); color: #fff; }
+      .ai-score { display: flex; align-items: center; gap: .5rem; min-width: 120px; }
+      .ai-score .progress { flex: 1 1 auto; height: 6px; }
+      .ai-score span { font-weight: 600; min-width: 44px; text-align: right; }
+      .ai-empty { text-align: center; padding: 2rem 1rem; color: var(--vz-secondary-color, #878a99); }
+      .ai-empty .ai-empty-ico { width: 56px; height: 56px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 1.6rem;
+        background: var(--vz-primary-bg-subtle, #e2e5ed); color: var(--vz-primary, #405189); margin-bottom: .75rem; }
+      .ai-examples { display: flex; flex-wrap: wrap; gap: .4rem; }
+      .ai-example { font-size: .75rem; border-radius: 999px; padding: .2rem .7rem; }
 
       /* ── .ai-scroll-box (2026-11) — fixed height + inner scroll for the Verified Institutional
          Figures / AI-Generated Interpretation / Ask-a-Question answer boxes, so the card itself
@@ -796,17 +820,17 @@
                                     <div class="col-xl-12">
                                         <div class="card mb-0" id="ai-insights-card">
                                             <div class="card-header border-0 align-items-center d-flex flex-wrap gap-2">
+                                                <span class="ai-head-ico"><i class="ri-robot-2-line"></i></span>
                                                 <div class="flex-grow-1">
-                                                    <h4 class="card-title mb-0"><i
-                                                            class="ri-robot-2-line me-2 text-primary"></i>AI Strategic
-                                                        Insights</h4>
-                                                    <p class="fs-12 text-muted mb-0 mt-1">
-                                                        <i class="ri-time-line align-middle me-1"></i><span
-                                                            id="ai-insights-last-generated">Not yet generated</span>
+                                                    <h4 class="card-title mb-0">AI Strategic Insights</h4>
+                                                    <p class="fs-12 text-muted mb-0 mt-1 d-flex align-items-center flex-wrap gap-2">
+                                                        <span class="ai-chip-gemini"><i class="ri-sparkling-2-fill"></i>Powered by Gemini</span>
+                                                        <span><i class="ri-time-line align-middle me-1"></i><span
+                                                            id="ai-insights-last-generated">Not yet generated</span></span>
                                                     </p>
                                                 </div>
                                                 <div class="flex-shrink-0 d-flex gap-2">
-                                                    <button type="button" class="btn btn-sm btn-soft-primary d-none"
+                                                    <button type="button" class="btn btn-sm btn-primary d-none"
                                                         id="ai-generate-btn">
                                                         <i class="ri-magic-line align-middle me-1"></i>Generate
                                                         Insights</button>
@@ -816,13 +840,12 @@
                                                 </div>
                                             </div>
                                             <div class="card-body">
-                                                <p class="text-muted fs-13 mb-3">
-                                                    Gemini interprets the institutional indicators already computed
-                                                    below — partnership coverage, international reach, expiring
-                                                    concentrations and target gaps. It never calculates or replaces
-                                                    these figures; it only explains and prioritizes what the system
-                                                    has already verified.
-                                                </p>
+                                                <div class="ai-note mb-3">
+                                                    <i class="ri-shield-check-line"></i>
+                                                    <span>Gemini <strong>explains and prioritizes</strong> the verified figures on the left —
+                                                        partnership coverage, international reach, expiring agreements and target gaps.
+                                                        It never calculates or changes these numbers.</span>
+                                                </div>
 
                                                 <!-- Verified Figures are always shown once any response has landed —
                                                      deterministic figures must stay visible even when AI generation
@@ -830,10 +853,8 @@
                                                 <div class="row g-3">
                                                     <div class="col-lg-6">
                                                         <div class="border rounded p-3 h-100 ai-scroll-box">
-                                                            <h6 class="text-uppercase fs-12 text-muted mb-2">
-                                                                <i
-                                                                    class="ri-shield-check-line align-middle me-1 text-success"></i>Verified
-                                                                Institutional Figures</h6>
+                                                            <div class="ai-panel-title">
+                                                                <i class="ri-shield-check-line align-middle me-1 text-success"></i>Verified Institutional Figures</div>
                                                             <div id="ai-verified-figures" class="text-muted fs-13">
                                                                 <span
                                                                     class="spinner-border spinner-border-sm me-2"></span>Loading…
@@ -843,10 +864,8 @@
                                                     <div class="col-lg-6">
                                                         <div class="border rounded p-3 h-100 ai-scroll-box"
                                                             style="background: var(--vz-light, #f3f3f9);">
-                                                            <h6 class="text-uppercase fs-12 text-muted mb-2">
-                                                                <i
-                                                                    class="ri-sparkling-2-line align-middle me-1 text-primary"></i>AI-Generated
-                                                                Interpretation</h6>
+                                                            <div class="ai-panel-title">
+                                                                <i class="ri-sparkling-2-line align-middle me-1 text-primary"></i>AI-Generated Interpretation</div>
                                                             <div id="ai-state-checking" class="d-none text-muted fs-14">
                                                                 <span
                                                                     class="spinner-border spinner-border-sm me-2"></span>Checking
@@ -857,9 +876,13 @@
                                                                     class="ri-shield-keyhole-line align-middle me-1"></i>
                                                                 <span id="ai-blocked-message"></span>
                                                             </div>
-                                                            <div id="ai-state-empty" class="d-none text-muted fs-14">
-                                                                No AI insights have been generated yet. Click "Generate
-                                                                Insights" to interpret the figures on the left.</div>
+                                                            <div id="ai-state-empty" class="d-none ai-empty">
+                                                                <div class="ai-empty-ico"><i class="ri-sparkling-2-line"></i></div>
+                                                                <div class="fw-semibold text-body mb-1">No insights yet</div>
+                                                                <div class="fs-13 mb-3">Let Gemini read the figures on the left and point out what needs attention.</div>
+                                                                <button type="button" class="btn btn-sm btn-primary" onclick="var b=document.getElementById('ai-generate-btn'); if (b) b.click();">
+                                                                    <i class="ri-magic-line align-middle me-1"></i>Generate Insights</button>
+                                                            </div>
                                                             <div id="ai-state-generating"
                                                                 class="d-none text-muted fs-14">
                                                                 <span
@@ -910,18 +933,24 @@
                                                     a Question</h4>
                                             </div>
                                             <div class="card-body">
-                                                <p class="text-muted fs-12 mb-2">
-                                                    Ask about institutional partnership analytics in plain language
-                                                    (e.g. "Which institutional units have the largest partnership
-                                                    gaps?"). Gemini only classifies your question into a supported
-                                                    topic and interprets the figures CIPRMS already computes — it
-                                                    never queries the database directly.
+                                                <p class="text-muted fs-13 mb-2">
+                                                    Ask about partnership analytics in plain language. Gemini answers from the figures
+                                                    CIPRMS already computes — it never reads the database directly.
                                                 </p>
                                                 <div class="input-group mb-2">
+                                                    <span class="input-group-text bg-transparent"><i class="ri-chat-search-line text-primary"></i></span>
                                                     <input type="text" class="form-control" id="ai-ask-input"
                                                         maxlength="300">
                                                     <button type="button" class="btn btn-primary" id="ai-ask-submit-btn">
                                                         <i class="ri-send-plane-2-line align-middle"></i> Ask</button>
+                                                </div>
+                                                <!-- Example questions (2026-11-30): clicking one fills the box, then press Ask. -->
+                                                <div class="ai-examples mb-3">
+                                                    <span class="fs-12 text-muted align-self-center me-1">Try:</span>
+                                                    <button type="button" class="btn btn-sm btn-soft-primary ai-example" onclick="aiFillQuestion(this)">Which units have the largest partnership gaps?</button>
+                                                    <button type="button" class="btn btn-sm btn-soft-primary ai-example" onclick="aiFillQuestion(this)">Which units have partnerships expiring soon?</button>
+                                                    <button type="button" class="btn btn-sm btn-soft-primary ai-example" onclick="aiFillQuestion(this)">How are we doing against this year's target?</button>
+                                                    <button type="button" class="btn btn-sm btn-soft-primary ai-example" onclick="aiFillQuestion(this)">Which units have the most international partnerships?</button>
                                                 </div>
                                                 <div id="ai-ask-state-blocked" class="d-none alert alert-secondary mb-0">
                                                     <i class="ri-shield-keyhole-line align-middle me-1"></i>
@@ -943,20 +972,16 @@
                                                     <div class="row g-3">
                                                         <div class="col-lg-6">
                                                             <div class="border rounded p-3 h-100 ai-scroll-box">
-                                                                <h6 class="text-uppercase fs-12 text-muted mb-2">
-                                                                    <i
-                                                                        class="ri-shield-check-line align-middle me-1 text-success"></i>Verified
-                                                                    Institutional Figures</h6>
+                                                                <div class="ai-panel-title">
+                                                                    <i class="ri-shield-check-line align-middle me-1 text-success"></i>Verified Institutional Figures</div>
                                                                 <div id="ai-ask-verified-figures"></div>
                                                             </div>
                                                         </div>
                                                         <div class="col-lg-6">
                                                             <div class="border rounded p-3 h-100 ai-scroll-box"
                                                                 style="background: var(--vz-light, #f3f3f9);">
-                                                                <h6 class="text-uppercase fs-12 text-muted mb-2">
-                                                                    <i
-                                                                        class="ri-sparkling-2-line align-middle me-1 text-primary"></i>AI-Generated
-                                                                    Interpretation</h6>
+                                                                <div class="ai-panel-title">
+                                                                    <i class="ri-sparkling-2-line align-middle me-1 text-primary"></i>AI-Generated Interpretation</div>
                                                                 <div id="ai-ask-answer-list"></div>
                                                                 <nav class="mt-2" id="ai-ask-pagination"
                                                                     aria-label="Answer pages"></nav>
@@ -1008,6 +1033,14 @@
             // Lazy-load data when tab becomes visible
             if (tab === 'audit') { loadAuditGrid(); if (typeof sizeAuditSelects === 'function') sizeAuditSelects(); }
         }
+
+        // Open a tab straight from the address (2026-11-30), e.g. Monitoring's "View Full DSS Report" links to
+        // /reports?tab=insights so it lands on Strategic Insights (DSS) instead of the default Reports tab.
+        document.addEventListener('DOMContentLoaded', function () {
+            var t = new URLSearchParams(window.location.search).get('tab');
+            if (t === 'insights' && document.getElementById('tab-insights')) switchTab('insights');
+            else if (t === 'audit') switchTab('audit');
+        });
 
         const actionBadge = {
             ADD: 'bg-success-subtle text-success', EDIT: 'bg-primary-subtle text-primary',
@@ -1757,21 +1790,38 @@
             }, { total: 0, active: 0, international: 0, expiringSoon: 0 });
         }
         function statTilesHtml(sums) {
+            // Coloured icon + value per figure (2026-11-30).
+            function tile(icon, cls, value, label, valueCls) {
+                return '<div class="ai-stat-tile"><span class="ai-stat-ico ' + cls + '"><i class="' + icon + '"></i></span>' +
+                    '<div><div class="ai-stat-value ' + (valueCls || '') + '">' + value + '</div><div class="ai-stat-label">' + label + '</div></div></div>';
+            }
             return '<div class="d-flex flex-wrap gap-2 mb-3">' +
-                '<div class="ai-stat-tile"><div class="ai-stat-value">' + sums.total + '</div><div class="ai-stat-label">Total</div></div>' +
-                '<div class="ai-stat-tile"><div class="ai-stat-value">' + sums.active + '</div><div class="ai-stat-label">Active</div></div>' +
-                '<div class="ai-stat-tile"><div class="ai-stat-value">' + sums.international + '</div><div class="ai-stat-label">International</div></div>' +
-                '<div class="ai-stat-tile"><div class="ai-stat-value">' + sums.expiringSoon + '</div><div class="ai-stat-label">Expiring Soon</div></div>' +
+                tile('ri-file-list-3-line', 'bg-primary-subtle text-primary', sums.total, 'Total', 'text-primary') +
+                tile('ri-checkbox-circle-line', 'bg-success-subtle text-success', sums.active, 'Active', 'text-success') +
+                tile('ri-global-line', 'bg-info-subtle text-info', sums.international, 'International', 'text-info') +
+                tile('ri-time-line', 'bg-warning-subtle text-warning', sums.expiringSoon, 'Expiring Soon', 'text-warning') +
                 '</div>';
         }
+        // Example-question chips fill the Ask box (2026-11-30).
+        function aiFillQuestion(btn) {
+            var input = document.getElementById('ai-ask-input');
+            if (!input) return;
+            input.value = btn.textContent.trim();
+            input.focus();
+        }
+        window.aiFillQuestion = aiFillQuestion;   // called from the chips' onclick (this code runs inside a block)
         function renderUnitTable(rows, container) {
             if (!rows.length) { container.innerHTML = '<p class="fs-13 text-muted mb-0">No per-unit figures available.</p>'; return; }
-            var html = '<div class="table-responsive"><table class="table table-sm mb-1"><thead><tr>' +
-                '<th>Rank</th><th>Unit</th><th>Score</th><th>Active*</th><th>Total*</th></tr></thead><tbody>';
+            var html = '<div class="table-responsive"><table class="table table-sm ai-rank-table mb-1"><thead><tr>' +
+                '<th>Rank</th><th>Unit</th><th>Priority score</th><th class="text-center">Active*</th><th class="text-center">Total*</th></tr></thead><tbody>';
             rows.forEach(function (u) {
-                html += '<tr><td>' + u.__rank + (u.__tied ? ' <span class="text-muted fs-11">(tied)</span>' : '') + '</td>' +
-                    '<td>' + esc(u.unit) + (u.weightRedistributed ? ' <span class="badge bg-secondary-subtle text-secondary fs-10">low-confidence</span>' : '') + '</td>' +
-                    '<td>' + u.scorePercent + '%</td><td>' + u.active + '</td><td>' + u.total + '</td></tr>';
+                // Score as a small bar (2026-11-30) — higher = needs more development attention.
+                var pct = Math.max(0, Math.min(100, Number(u.scorePercent) || 0));
+                var barCls = pct >= 50 ? 'bg-danger' : pct >= 25 ? 'bg-warning' : 'bg-success';
+                html += '<tr><td><span class="ai-rank' + (u.__rank <= 3 ? ' top' : '') + '">' + u.__rank + '</span>' + (u.__tied ? ' <span class="text-muted fs-11">(tied)</span>' : '') + '</td>' +
+                    '<td class="fw-semibold">' + esc(u.unit) + (u.weightRedistributed ? ' <span class="badge bg-secondary-subtle text-secondary fs-10">low-confidence</span>' : '') + '</td>' +
+                    '<td><div class="ai-score"><div class="progress"><div class="progress-bar ' + barCls + '" style="width:' + pct + '%"></div></div><span>' + u.scorePercent + '%</span></div></td>' +
+                    '<td class="text-center">' + u.active + '</td><td class="text-center">' + u.total + '</td></tr>';
             });
             html += '</tbody></table></div>' +
                 '<p class="fs-10 text-muted mb-2">* A partnership with more than one responsible unit is counted once in EACH of those units’ rows — these per-unit figures do not sum to the institution-wide totals above.</p>';
