@@ -78,6 +78,13 @@
                 </div>
                 <p class="text-muted mb-3"><i class="ri-shield-check-line me-1"></i>This page tracks only your own submitted requests, documents, and partnership record.</p>
 
+                <!-- Monitoring tabs (2026-11-30): Requests (everything below, unchanged) | Activities (College Activities). -->
+                <ul class="nav nav-tabs-custom rounded card-header-tabs border-bottom-0 mb-3" role="tablist">
+                    <li class="nav-item"><a class="nav-link fw-semibold active" id="pm-tab-requests" href="#" onclick="pmTab('requests');return false;"><i class="ri-file-list-3-line me-1"></i>Requests &amp; Reports</a></li>
+                    <li class="nav-item"><a class="nav-link fw-semibold" id="pm-tab-activities" href="#" onclick="pmTab('activities');return false;"><i class="ri-calendar-check-line me-1"></i>Activities</a></li>
+                </ul>
+                <div id="pm-pane-requests">
+
                 <!-- Stat Cards — each one jumps to (and, where relevant, highlights)
                      the matching section below. -->
                 <div class="row">
@@ -231,6 +238,112 @@
                     </div>
                 </div>
 
+                </div><!-- end pm-pane-requests -->
+
+                <div id="pm-pane-activities" style="display:none;">
+                <!-- College Activities (2026-11-30): the Dean records an activity and uploads the documents it requires
+                     (the list depends on the activity type), then submits it to CIRL. Data: /api/college-activities. -->
+                <style>
+                    .ca-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: .75rem; }
+                    .ca-tile { display: flex; align-items: center; gap: .7rem; padding: .8rem 1rem; border: 1px solid var(--vz-border-color, #e9ebec); border-radius: .6rem; background: var(--vz-card-bg, #fff); cursor: pointer; transition: box-shadow .15s; }
+                    .ca-tile:hover, .ca-tile.active { box-shadow: 0 0 0 2px var(--vz-primary, #405189) inset; }
+                    .ca-ico { width: 38px; height: 38px; border-radius: .55rem; display: inline-flex; align-items: center; justify-content: center; font-size: 1.15rem; flex-shrink: 0; }
+                    .ca-num { font-size: 1.3rem; font-weight: 700; line-height: 1.1; }
+                    .ca-lbl { font-size: .72rem; text-transform: uppercase; letter-spacing: .03em; color: var(--vz-secondary-color, #878a99); }
+                    .ca-table thead th { font-size: .72rem; text-transform: uppercase; letter-spacing: .03em; color: var(--vz-secondary-color, #878a99); background: var(--vz-light, #f3f6f9); border-bottom: 0; }
+                    .ca-table td { vertical-align: middle; font-size: .85rem; }
+                    .ca-sub { font-size: .75rem; color: var(--vz-secondary-color, #878a99); }
+                    .ca-prog { height: 6px; border-radius: 3px; background: var(--vz-light, #eef0f3); overflow: hidden; width: 110px; }
+                    .ca-prog > span { display: block; height: 100%; background: var(--vz-success, #0ab39c); }
+                    .ca-slot { border: 1px solid var(--vz-border-color, #e9ebec); border-radius: .5rem; padding: .65rem .85rem; margin-bottom: .55rem; }
+                    .ca-slot.done { border-color: rgba(10, 179, 156, .45); background: rgba(10, 179, 156, .04); }
+                    .ca-slot-head { display: flex; align-items: center; gap: .6rem; }
+                    .ca-slot-ico { font-size: 1.15rem; flex-shrink: 0; }
+                    .ca-file { display: flex; align-items: center; gap: .5rem; font-size: .8rem; padding: .3rem 0 0 1.75rem; }
+                    .ca-file a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+                </style>
+                <div class="card">
+                    <div class="card-header border-0 d-flex align-items-center flex-wrap gap-2">
+                        <div class="flex-grow-1">
+                            <h4 class="card-title mb-0"><i class="ri-calendar-check-line text-primary me-1"></i>College Activities</h4>
+                            <p class="fs-12 text-muted mb-0 mt-1">Record an activity of your college, upload the documents it requires, then send it to CIRL for review.</p>
+                        </div>
+                        <button type="button" class="btn btn-sm btn-success" onclick="caOpen()"><i class="ri-add-line me-1"></i>Add Activity</button>
+                    </div>
+                    <div class="card-body pt-0">
+                        <div id="ca-loading" class="text-muted fs-13 py-3"><span class="spinner-border spinner-border-sm me-2"></span>Loading activities…</div>
+                        <div id="ca-error" class="alert alert-danger d-none"></div>
+                        <div id="ca-body" class="d-none">
+                            <div class="ca-tiles mb-3" id="ca-tiles"></div>
+                            <div class="d-flex flex-wrap gap-2 align-items-end mb-3">
+                                <div class="search-box" style="width:260px;max-width:100%"><input type="text" class="form-control" id="ca-search" oninput="caRender()"><i class="ri-search-line search-icon"></i></div>
+                                <select class="form-select" id="ca-f-type" style="width:auto" onchange="caRender()"><option value="">All types</option></select>
+                                <select class="form-select" id="ca-f-status" style="width:auto" onchange="caRender()"><option value="">All statuses</option><option>Draft</option><option>Pending</option><option>Returned</option><option>Approved</option></select>
+                                <button type="button" class="btn btn-soft-primary" onclick="caClearFilters()"><i class="ri-refresh-line me-1"></i>Clear Filters</button>
+                            </div>
+                            <div class="table-responsive">
+                                <table class="table table-sm ca-table mb-0">
+                                    <thead><tr><th>Activity</th><th>Date</th><th>Partner</th><th>Required documents</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
+                                    <tbody id="ca-table-body"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+</div><!-- end pm-pane-activities -->
+
+            </div>
+        </div>
+
+        <!-- College Activity: details form + required-documents checklist (2026-11-30) -->
+        <div class="modal fade" id="ca-modal" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-xl">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <div>
+                            <h5 class="modal-title mb-0" id="ca-modal-title">Add Activity</h5>
+                            <div class="fs-12 text-muted" id="ca-modal-sub"></div>
+                        </div>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div id="ca-returned" class="alert alert-warning d-none mb-3"></div>
+                        <div class="row g-4">
+                            <div class="col-lg-6">
+                                <div class="drd-section mt-0">Activity details</div>
+                                <div class="row g-3" id="ca-form">
+                                    <div class="col-12"><label class="form-label" for="ca-title">Activity title <span class="text-danger">*</span></label><input type="text" class="form-control" id="ca-title" maxlength="300"></div>
+                                    <div class="col-md-7"><label class="form-label" for="ca-type">Type of activity <span class="text-danger">*</span></label><select class="form-select" id="ca-type" onchange="caTypeChanged()"></select></div>
+                                    <div class="col-md-5"><label class="form-label" for="ca-mode">Mode</label><select class="form-select" id="ca-mode"><option>Face-to-face</option><option>Online</option><option>Hybrid</option></select></div>
+                                    <div class="col-md-6"><label class="form-label" for="ca-start">Start date <span class="text-danger">*</span></label><input type="date" class="form-control" id="ca-start"></div>
+                                    <div class="col-md-6"><label class="form-label" for="ca-end">End date</label><input type="date" class="form-control" id="ca-end"></div>
+                                    <div class="col-md-7"><label class="form-label" for="ca-partner">Partner institution</label><input type="text" class="form-control" id="ca-partner" maxlength="300"></div>
+                                    <div class="col-md-5"><label class="form-label" for="ca-country">Country</label><input type="text" class="form-control" id="ca-country" maxlength="100"></div>
+                                    <div class="col-md-8"><label class="form-label" for="ca-venue">Venue / platform</label><input type="text" class="form-control" id="ca-venue" maxlength="300"></div>
+                                    <div class="col-md-4"><label class="form-label" for="ca-participants">Participants</label><input type="number" min="0" class="form-control" id="ca-participants"></div>
+                                    <div class="col-12"><label class="form-label" for="ca-desc">Description / objectives</label><textarea class="form-control" id="ca-desc" rows="3" maxlength="4000"></textarea></div>
+                                </div>
+                            </div>
+                            <div class="col-lg-6">
+                                <div class="drd-section mt-0 d-flex align-items-center justify-content-between"><span>Required documents</span><span class="fs-12 text-muted text-none fw-normal" id="ca-doc-count" style="text-transform:none;letter-spacing:0"></span></div>
+                                <div id="ca-unsaved" class="text-muted fs-13 py-2"><i class="ri-information-line me-1"></i>Choose the type of activity to see the documents it requires and upload them.</div>
+                                <div id="ca-checklist"></div>
+                                <div class="fs-12 text-muted mt-2"><i class="ri-file-info-line me-1"></i>PDF, JPG, PNG or DOCX, up to 10 MB per file. You can upload several files for one requirement (e.g. photos).</div>
+                                <div id="ca-history-wrap" class="d-none">
+                                    <div class="drd-section">History</div>
+                                    <ul class="list-unstyled fs-12 mb-0" id="ca-history"></ul>
+                                </div>
+                            </div>
+                        </div>
+                        <input type="file" id="ca-file-input" class="d-none" multiple accept=".pdf,.jpg,.jpeg,.png,.docx" onchange="caFilesChosen(this)">
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-soft-danger me-auto d-none" id="ca-delete-btn" onclick="caDelete(this)"><i class="ri-delete-bin-line me-1"></i>Delete draft</button>
+                        <button type="button" class="btn btn-light" data-bs-dismiss="modal">Close</button>
+                        <button type="button" class="btn btn-primary" id="ca-save-btn" onclick="caSave(this)"><i class="ri-save-line me-1"></i>Save</button>
+                        <button type="button" class="btn btn-success d-none" id="ca-submit-btn" onclick="caSubmit(this)"><i class="ri-send-plane-line me-1"></i>Submit to CIRL</button>
+                    </div>
+                </div>
             </div>
         </div>
 
@@ -1197,6 +1310,332 @@
     if (window.CIPRMS && CIPRMS.live) {
         CIPRMS.live(['documentRequest.updated', 'documentRequest.statusChanged', 'request.updated', 'request.statusChanged', 'partnership.updated', 'partnership.statusChanged'], function () {
             return Promise.all([loadDRRequests({ live: true }), refreshDocs(), loadCollegeReports()]).then(function (r) { return r.indexOf(false) === -1; });
+        }, { debounce: 250 });
+    }
+</script>
+<script>
+    // ── Monitoring tabs + College Activities (2026-11-30) ─────────────────────────────────────────────────
+    function pmTab(t) {
+        document.getElementById('pm-tab-requests').classList.toggle('active', t === 'requests');
+        document.getElementById('pm-tab-activities').classList.toggle('active', t === 'activities');
+        document.getElementById('pm-pane-requests').style.display = t === 'requests' ? '' : 'none';
+        document.getElementById('pm-pane-activities').style.display = t === 'activities' ? '' : 'none';
+        if (t === 'activities') caLoad();
+    }
+    window.pmTab = pmTab;
+
+    var CA = { rows: null, types: [], current: null, tile: '', uploadKey: null, busy: false };
+    var CA_PILL = { 'Draft': 'bg-light text-muted border', 'Pending': 'bg-warning-subtle text-warning', 'Returned': 'bg-danger-subtle text-danger', 'Approved': 'bg-success-subtle text-success' };
+    var CA_LABEL = { 'Draft': 'Draft', 'Pending': 'Pending', 'Returned': 'Returned for revision', 'Approved': 'Approved' };
+    function caEsc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+    function caFmt(d) { if (!d) return ''; var x = new Date(String(d).slice(0, 10) + 'T00:00:00'); return isNaN(x) ? caEsc(d) : x.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); }
+    function caDates(a) { return caFmt(a.startDate) + (a.endDate && a.endDate !== a.startDate ? ' – ' + caFmt(a.endDate) : ''); }
+    function caPill(s) { return '<span class="badge table-pill ' + (CA_PILL[s] || 'bg-light text-muted') + '">' + caEsc(CA_LABEL[s] || s) + '</span>'; }
+    function caEditable(a) { return !a || a.status === 'Draft' || a.status === 'Returned'; }
+
+    function caLoadTypes() {
+        if (CA.types.length) return Promise.resolve();
+        return CIPRMS.api('/api/college-activities/types', { quiet: true }).then(function (res) {
+            if (!res.ok) throw new Error(res.error || 'Could not load activity types.');
+            CA.types = res.data.types || [];
+            var opts = CA.types.map(function (t) { return '<option>' + caEsc(t.name) + '</option>'; }).join('');
+            document.getElementById('ca-type').innerHTML = '<option value="">Choose…</option>' + opts;
+            document.getElementById('ca-f-type').innerHTML = '<option value="">All types</option>' + opts;
+        });
+    }
+
+    function caLoad(force) {
+        if (CA.rows && !force) { caRender(); return Promise.resolve(); }
+        return caLoadTypes().then(function () {
+            return CIPRMS.api('/api/college-activities/mine', { quiet: true });
+        }).then(function (res) {
+            document.getElementById('ca-loading').classList.add('d-none');
+            if (!res.ok) throw new Error(res.error || 'Could not load your activities.');
+            CA.rows = res.data || [];
+            document.getElementById('ca-error').classList.add('d-none');
+            document.getElementById('ca-body').classList.remove('d-none');
+            caRender();
+            caOpenFromQuery();
+        }).catch(function (e) {
+            document.getElementById('ca-loading').classList.add('d-none');
+            var box = document.getElementById('ca-error'); box.textContent = e.message; box.classList.remove('d-none');
+        });
+    }
+
+    function caRender() {
+        var rows = CA.rows || [];
+        var count = function (s) { return rows.filter(function (r) { return r.status === s; }).length; };
+        function tile(key, icon, cls, num, lbl) {
+            return '<div class="ca-tile' + (CA.tile === key ? ' active' : '') + '" onclick="caTile(\'' + key + '\')"><span class="ca-ico ' + cls + '"><i class="' + icon + '"></i></span><div><div class="ca-num">' + num + '</div><div class="ca-lbl">' + lbl + '</div></div></div>';
+        }
+        document.getElementById('ca-tiles').innerHTML =
+            tile('', 'ri-calendar-check-line', 'bg-primary-subtle text-primary', rows.length, 'All activities') +
+            tile('Draft', 'ri-draft-line', 'bg-light text-muted', count('Draft'), 'Drafts') +
+            tile('Pending', 'ri-time-line', 'bg-warning-subtle text-warning', count('Pending'), 'Waiting for CIRL') +
+            tile('Returned', 'ri-arrow-go-back-line', 'bg-danger-subtle text-danger', count('Returned'), 'Returned') +
+            tile('Approved', 'ri-checkbox-circle-line', 'bg-success-subtle text-success', count('Approved'), 'Approved');
+
+        var q = document.getElementById('ca-search').value.trim().toLowerCase();
+        var ft = document.getElementById('ca-f-type').value;
+        var fs = document.getElementById('ca-f-status').value || CA.tile;
+        var list = rows.filter(function (r) {
+            if (ft && r.activityType !== ft) return false;
+            if (fs && r.status !== fs) return false;
+            if (q && [r.title, r.activityType, r.partnerInstitution, r.country, r.venue].join(' ').toLowerCase().indexOf(q) === -1) return false;
+            return true;
+        });
+        var body = document.getElementById('ca-table-body');
+        if (!list.length) {
+            body.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-4">' + (rows.length ? 'No activities match the filters.' : 'No activities yet. Click <strong>Add Activity</strong> to record one.') + '</td></tr>';
+            return;
+        }
+        body.innerHTML = list.map(function (a) {
+            var pct = a.requiredCount ? Math.round(a.completedCount / a.requiredCount * 100) : 0;
+            return '<tr>' +
+                '<td style="min-width:220px"><div class="fw-semibold">' + caEsc(a.title) + '</div><div class="ca-sub">' + caEsc(a.activityType) + ' · ' + caEsc(a.mode) + '</div></td>' +
+                '<td class="text-nowrap">' + caDates(a) + '</td>' +
+                '<td>' + (a.partnerInstitution ? caEsc(a.partnerInstitution) + (a.country ? '<div class="ca-sub">' + caEsc(a.country) + '</div>' : '') : '<span class="text-muted">—</span>') + '</td>' +
+                '<td><div class="d-flex align-items-center gap-2"><div class="ca-prog"><span style="width:' + pct + '%"></span></div><span class="fs-12 ' + (a.complete ? 'text-success fw-semibold' : 'text-muted') + '">' + a.completedCount + ' of ' + a.requiredCount + '</span></div></td>' +
+                '<td>' + caPill(a.status) + '</td>' +
+                '<td class="text-end"><button type="button" class="btn btn-sm ' + (caEditable(a) ? 'btn-soft-primary' : 'btn-soft-secondary') + '" onclick="caOpen(' + a.id + ')">' +
+                (caEditable(a) ? '<i class="ri-upload-2-line me-1"></i>Open' : '<i class="ri-eye-line me-1"></i>View') + '</button></td>' +
+                '</tr>';
+        }).join('');
+    }
+    function caTile(k) { CA.tile = k; document.getElementById('ca-f-status').value = ''; caRender(); }
+    function caClearFilters() { CA.tile = ''; document.getElementById('ca-search').value = ''; document.getElementById('ca-f-type').value = ''; document.getElementById('ca-f-status').value = ''; caRender(); }
+
+    // ── Modal ──
+    function caSetForm(a) {
+        var v = function (id, x) { document.getElementById(id).value = x == null ? '' : x; };
+        v('ca-title', a && a.title); v('ca-type', a && a.activityType); v('ca-mode', (a && a.mode) || 'Face-to-face');
+        v('ca-start', a && a.startDate); v('ca-end', a && a.endDate); v('ca-partner', a && a.partnerInstitution);
+        v('ca-country', a && a.country); v('ca-venue', a && a.venue); v('ca-participants', a && a.participants);
+        v('ca-desc', a && a.description);
+        var lock = !caEditable(a);
+        document.querySelectorAll('#ca-form input, #ca-form select, #ca-form textarea').forEach(function (el) { el.disabled = lock; });
+        // The type decides the required documents — it can only be changed before any file is uploaded.
+        if (a && (a.documents || []).length) document.getElementById('ca-type').disabled = true;
+    }
+    function caFormValues() {
+        var g = function (id) { return document.getElementById(id).value; };
+        return { title: g('ca-title'), activityType: g('ca-type'), mode: g('ca-mode'), startDate: g('ca-start'), endDate: g('ca-end'),
+            partnerInstitution: g('ca-partner'), country: g('ca-country'), venue: g('ca-venue'), participants: g('ca-participants'), description: g('ca-desc') };
+    }
+
+    function caOpen(id) {
+        caLoadTypes().then(function () {
+            CA.current = id ? (CA.rows || []).find(function (r) { return r.id === id; }) || null : null;
+            CA.pending = {};   // a NEW activity's files, kept here until Submit to CIRL sends everything at once
+            caSetForm(CA.current);
+            caPaint();
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('ca-modal')).show();
+        }).catch(function (e) { CIPRMS.toast(e.message, 'error'); });
+    }
+
+    function caTypeChanged() { if (!CA.current) caPaint(); }
+
+    function caPaint() {
+        var a = CA.current, edit = caEditable(a);
+        document.getElementById('ca-modal-title').textContent = a ? a.title : 'Add Activity';
+        document.getElementById('ca-modal-sub').innerHTML = a ? caPill(a.status) + (a.submittedAt ? ' <span class="ms-1">Sent ' + caFmt(a.submittedAt) + '</span>' : '') : 'Fill in the details, choose the type, upload the required documents, then submit to CIRL.';
+        var ret = document.getElementById('ca-returned');
+        if (a && a.remarks && (a.status === 'Returned' || a.status === 'Approved')) {
+            ret.className = 'alert mb-3 ' + (a.status === 'Returned' ? 'alert-warning' : 'alert-success');
+            ret.innerHTML = '<div class="fw-semibold mb-1"><i class="' + (a.status === 'Returned' ? 'ri-arrow-go-back-line' : 'ri-checkbox-circle-line') + ' me-1"></i>' +
+                (a.status === 'Returned' ? 'CIRL returned this activity — please fix and submit again' : 'Approved by CIRL') + '</div>' +
+                '<div style="white-space:pre-wrap">' + caEsc(a.remarks) + '</div>' + (a.reviewedBy ? '<div class="fs-12 mt-1 opacity-75">— ' + caEsc(a.reviewedBy) + ', ' + caFmt(a.reviewedAt) + '</div>' : '');
+        } else ret.className = 'alert d-none';
+
+        // Checklist. A saved activity lists its uploaded files; a NEW one lists the files picked so far (CA.pending),
+        // which are only sent when the Dean clicks Submit to CIRL.
+        var list = document.getElementById('ca-checklist'), unsaved = document.getElementById('ca-unsaved');
+        var slots, other = [];
+        if (a) { slots = a.checklist; other = a.otherFiles || []; }
+        else {
+            var t = CA.types.find(function (x) { return x.name === document.getElementById('ca-type').value; });
+            var pend = function (key) { return (CA.pending[key] || []).map(function (f, i) { return { pending: true, key: key, index: i, originalFilename: f.name, size: f.size }; }); };
+            slots = t ? t.required.map(function (r) { return { key: r.key, label: r.label, files: pend(r.key) }; }) : [];
+            other = t ? pend('other') : [];
+        }
+        unsaved.classList.toggle('d-none', slots.length > 0);
+        var done = slots.filter(function (s) { return s.files.length; }).length;
+        document.getElementById('ca-doc-count').textContent = slots.length ? done + ' of ' + slots.length + (a ? ' uploaded' : ' ready') : '';
+        function fileSize(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
+        function slotHtml(s, optional) {
+            var has = s.files.length > 0;
+            var files = s.files.map(function (f) {
+                if (f.pending) {
+                    return '<div class="ca-file"><i class="ri-file-text-line text-muted"></i><span class="text-truncate" title="' + caEsc(f.originalFilename) + '">' + caEsc(f.originalFilename) + '</span>' +
+                        '<span class="text-muted ms-auto text-nowrap">' + fileSize(f.size) + '</span>' +
+                        '<button type="button" class="btn btn-sm btn-link text-danger p-0 ms-1" title="Remove" onclick="caRemovePending(\'' + f.key + '\', ' + f.index + ')"><i class="ri-close-circle-line fs-16"></i></button></div>';
+                }
+                return '<div class="ca-file"><i class="ri-file-text-line text-muted"></i><a href="' + caEsc(f.fileLink) + '" target="_blank" rel="noopener" title="' + caEsc(f.originalFilename) + '">' + caEsc(f.originalFilename) + '</a>' +
+                    '<span class="text-muted ms-auto text-nowrap">' + caFmt(f.uploadedAt) + '</span>' +
+                    (a && edit ? '<button type="button" class="btn btn-sm btn-link text-danger p-0 ms-1" title="Remove" onclick="caRemoveFile(' + f.documentId + ', this)"><i class="ri-close-circle-line fs-16"></i></button>' : '') + '</div>';
+            }).join('');
+            return '<div class="ca-slot' + (has ? ' done' : '') + '"><div class="ca-slot-head">' +
+                '<i class="ca-slot-ico ' + (has ? 'ri-checkbox-circle-fill text-success' : optional ? 'ri-attachment-2 text-muted' : 'ri-checkbox-blank-circle-line text-muted') + '"></i>' +
+                '<div class="flex-grow-1 fw-medium fs-13">' + caEsc(s.label) + (optional ? ' <span class="text-muted fw-normal fs-12">(optional)</span>' : '') + '</div>' +
+                (edit ? '<button type="button" class="btn btn-sm btn-soft-primary text-nowrap" onclick="caPick(\'' + s.key + '\', this)"><i class="ri-upload-2-line me-1"></i>' + (has ? 'Add file' : 'Upload') + '</button>' : '') +
+                '</div>' + files + '</div>';
+        }
+        list.innerHTML = slots.map(function (s) { return slotHtml(s, false); }).join('') +
+            (slots.length && (edit || other.length) ? slotHtml({ key: 'other', label: 'Other supporting documents', files: other }, true) : '');
+
+        var hist = (a && a.history) || [];
+        document.getElementById('ca-history-wrap').classList.toggle('d-none', hist.length < 2);
+        document.getElementById('ca-history').innerHTML = hist.slice().reverse().map(function (h) {
+            return '<li class="mb-1">' + caPill(h.status) + ' <span class="text-muted">' + caFmt(h.at) + ' · ' + caEsc(h.by) + '</span>' + (h.note ? '<div class="ms-1 mt-1">' + caEsc(h.note) + '</div>' : '') + '</li>';
+        }).join('');
+
+        // A new activity has no "save" step — it goes straight to CIRL with its documents.
+        document.getElementById('ca-save-btn').classList.toggle('d-none', !(a && edit));
+        document.getElementById('ca-save-btn').innerHTML = '<i class="ri-save-line me-1"></i>Save changes';
+        var complete = a ? a.complete : (slots.length > 0 && done === slots.length);
+        var sub = document.getElementById('ca-submit-btn');
+        sub.classList.toggle('d-none', !edit);
+        sub.disabled = !complete;
+        a = a || { complete: complete };
+        sub.title = a && !a.complete ? 'Upload every required document first' : '';
+        sub.innerHTML = '<i class="ri-send-plane-line me-1"></i>' + (a && a.status === 'Returned' ? 'Resubmit to CIRL' : 'Submit to CIRL');
+        document.getElementById('ca-delete-btn').classList.toggle('d-none', !(a && a.status === 'Draft'));
+    }
+
+    function caStore(act) {
+        CA.current = act;
+        var i = (CA.rows || []).findIndex(function (r) { return r.id === act.id; });
+        if (i === -1) CA.rows.unshift(act); else CA.rows[i] = act;
+        caRender(); caPaint();
+    }
+
+    function caSave(btn) {
+        var body = caFormValues(), a = CA.current;
+        CIPRMS.busy(btn, function () {
+            return CIPRMS.api(a ? '/api/college-activities/' + a.id : '/api/college-activities', { method: a ? 'PATCH' : 'POST', json: body }).then(function (res) {
+                if (!res.ok) return;
+                caStore(res.data.activity);
+                caSetForm(res.data.activity);
+                CIPRMS.toast(a ? 'Activity saved.' : 'Activity saved as a draft. Now upload the required documents.', 'success');
+            });
+        }, 'Saving…');
+    }
+
+    function caPick(key, btn) {
+        if (CA.busy) return;
+        CA.uploadKey = key; CA.uploadBtn = btn;
+        var input = document.getElementById('ca-file-input'); input.value = ''; input.click();
+    }
+    function caFilesChosen(input) {
+        var files = Array.prototype.slice.call(input.files || []);
+        if (!files.length) return;
+        if (!CA.current) {
+            // New activity: keep the files here; they are sent together with the details on Submit to CIRL.
+            var okExt = /\.(pdf|jpe?g|png|docx)$/i, added = 0;
+            files.forEach(function (f) {
+                if (!okExt.test(f.name)) { CIPRMS.toast('"' + f.name + '" is not a PDF, JPG, PNG or DOCX file.', 'error'); return; }
+                if (f.size > 10 * 1024 * 1024) { CIPRMS.toast('"' + f.name + '" is larger than 10 MB.', 'error'); return; }
+                (CA.pending[CA.uploadKey] = CA.pending[CA.uploadKey] || []).push(f); added++;
+            });
+            if (added) caPaint();
+            return;
+        }
+        var id = CA.current.id, key = CA.uploadKey, btn = CA.uploadBtn, failed = 0;
+        CA.busy = true;
+        if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Uploading…'; }
+        var chain = Promise.resolve();
+        files.forEach(function (f, i) {
+            chain = chain.then(function () {
+                if (btn) btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>' + (files.length > 1 ? (i + 1) + ' of ' + files.length : 'Uploading…');
+                var fd = new FormData(); fd.append('key', key); fd.append('file', f);
+                return CIPRMS.api('/api/college-activities/' + id + '/documents', { method: 'POST', body: fd }).then(function (res) {
+                    if (res.ok) CA.current = res.data.activity; else failed++;
+                });
+            });
+        });
+        chain.then(function () {
+            CA.busy = false;
+            caStore(CA.current);
+            caSetForm(CA.current);
+            if (!failed) CIPRMS.toast(files.length > 1 ? files.length + ' files uploaded.' : 'File uploaded.', 'success');
+        });
+    }
+    function caRemoveFile(docId, btn) {
+        if (!CA.current || !confirm('Remove this file from the activity?')) return;
+        CIPRMS.busy(btn, function () {
+            return CIPRMS.api('/api/college-activities/' + CA.current.id + '/documents/' + docId, { method: 'DELETE' }).then(function (res) {
+                if (res.ok) { caStore(res.data.activity); caSetForm(res.data.activity); }
+            });
+        }, false);
+    }
+    function caRemovePending(key, index) {
+        if (CA.pending[key]) { CA.pending[key].splice(index, 1); caPaint(); }
+    }
+    // New activity: details + every file in one request; the activity is created already sent to CIRL (Pending).
+    function caSubmitNew(btn) {
+        var t = CA.types.find(function (x) { return x.name === document.getElementById('ca-type').value; });
+        if (!t) { CIPRMS.toast('Choose the type of activity.', 'error'); return; }
+        var fd = new FormData(), body = caFormValues();
+        Object.keys(body).forEach(function (k) { fd.append(k, body[k] == null ? '' : body[k]); });
+        var keys = t.required.map(function (r) { return r.key; }).concat(['other']), count = 0;
+        keys.forEach(function (k) { (CA.pending[k] || []).forEach(function (f) { fd.append('doc_' + k, f, f.name); count++; }); });
+        CIPRMS.busy(btn, function () {
+            return CIPRMS.api('/api/college-activities/submit-new', { method: 'POST', body: fd, timeout: 300000 }).then(function (res) {
+                if (!res.ok) return;
+                CA.pending = {};
+                caStore(res.data.activity); caSetForm(res.data.activity);
+                CIPRMS.toast('Sent to CIRL with ' + count + ' file' + (count === 1 ? '' : 's') + '. Status: Pending.', 'success');
+            });
+        }, 'Sending ' + count + ' file' + (count === 1 ? '' : 's') + '…');
+    }
+    function caSubmit(btn) {
+        var a = CA.current; if (!a) return caSubmitNew(btn);
+        CIPRMS.busy(btn, function () {
+            // Save any edits to the details first, then send.
+            return CIPRMS.api('/api/college-activities/' + a.id, { method: 'PATCH', json: caFormValues() }).then(function (res) {
+                if (!res.ok) return;
+                return CIPRMS.api('/api/college-activities/' + a.id + '/submit', { method: 'POST', json: {} }).then(function (r2) {
+                    if (!r2.ok) return;
+                    caStore(r2.data.activity); caSetForm(r2.data.activity);
+                    CIPRMS.toast('Sent to CIRL. Status: Pending.', 'success');
+                });
+            });
+        }, 'Sending…');
+    }
+    function caDelete(btn) {
+        var a = CA.current; if (!a || !confirm('Delete this draft and its uploaded files?')) return;
+        CIPRMS.busy(btn, function () {
+            return CIPRMS.api('/api/college-activities/' + a.id, { method: 'DELETE' }).then(function (res) {
+                if (!res.ok) return;
+                CA.rows = CA.rows.filter(function (r) { return r.id !== a.id; });
+                CA.current = null; caRender();
+                bootstrap.Modal.getOrCreateInstance(document.getElementById('ca-modal')).hide();
+                CIPRMS.toast('Draft deleted.', 'success');
+            });
+        }, 'Deleting…');
+    }
+
+    // ?tab=activities[&id=N] (from a notification) opens the tab, and the activity.
+    var CA_QS = new URLSearchParams(window.location.search);
+    function caOpenFromQuery() {
+        var id = parseInt(CA_QS.get('id'), 10);
+        if (CA_QS.get('tab') !== 'activities' || !id) return;
+        CA_QS.delete('id');
+        if ((CA.rows || []).some(function (r) { return r.id === id; })) caOpen(id);
+    }
+    window.caOpen = caOpen; window.caRender = caRender; window.caTile = caTile; window.caClearFilters = caClearFilters;
+    window.caTypeChanged = caTypeChanged; window.caSave = caSave; window.caPick = caPick; window.caFilesChosen = caFilesChosen;
+    window.caRemoveFile = caRemoveFile; window.caRemovePending = caRemovePending; window.caSubmit = caSubmit; window.caDelete = caDelete;
+    if (CA_QS.get('tab') === 'activities') pmTab('activities');
+    if (window.CIPRMS && CIPRMS.live) {
+        CIPRMS.live(['collegeActivity.updated'], function () {
+            if (!CA.rows) return true;
+            return CIPRMS.api('/api/college-activities/mine', { quiet: true }).then(function (res) {
+                if (!res.ok) return false;
+                CA.rows = res.data || []; caRender();
+                if (CA.current) { var n = CA.rows.find(function (r) { return r.id === CA.current.id; }); if (n) { CA.current = n; caPaint(); caSetForm(n); } }
+                return true;
+            });
         }, { debounce: 250 });
     }
 </script>

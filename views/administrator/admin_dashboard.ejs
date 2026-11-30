@@ -676,6 +676,34 @@
                             </div>
                             <!-- end row -->
 
+                            <!-- International Accreditation summary (2026-11-30) — monitoring at a glance; records are added and
+                                 managed in Monitoring → Accreditation tab (data: GET /api/accreditations). -->
+                            <div class="row">
+                                <div class="col-xl-12">
+                                    <div class="card shadow-none border mb-4" id="acc-dash-card">
+                                        <div class="card-header align-items-center d-flex flex-wrap gap-2 bg-transparent">
+                                            <h4 class="card-title mb-0 flex-grow-1"><i class="ri-award-line me-2 text-primary"></i>International Accreditation Monitoring</h4>
+                                            <a class="btn btn-soft-primary btn-sm" href="<%= (typeof user !== 'undefined' && user && user.role === 'Staff') ? '/staff/lifecycle' : '/lifecycle' %>?tab=accreditation">View all <i class="ri-arrow-right-line ms-1"></i></a>
+                                        </div>
+                                        <div class="card-body">
+                                            <div id="acc-dash-body" class="text-muted fs-13"><span class="spinner-border spinner-border-sm me-2"></span>Loading…</div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <style>
+                                .accd-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .6rem; }
+                                @media (max-width: 767.98px) { .accd-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+                                .accd-tile { border: 1px solid var(--vz-border-color, #e9ebec); border-radius: .5rem; padding: .6rem .8rem; display: flex; align-items: center; gap: .6rem; }
+                                .accd-ico { width: 34px; height: 34px; border-radius: .45rem; display: inline-flex; align-items: center; justify-content: center; font-size: 1.05rem; flex-shrink: 0; }
+                                .accd-num { font-size: 1.2rem; font-weight: 700; line-height: 1.1; }
+                                .accd-lbl { font-size: .7rem; text-transform: uppercase; letter-spacing: .03em; color: var(--vz-secondary-color, #878a99); }
+                                .accd-row { display: flex; align-items: center; gap: .6rem; padding: .45rem 0; border-bottom: 1px dashed var(--vz-border-color, #e9ebec); }
+                                .accd-row:last-child { border-bottom: 0; }
+                                .accd-row .accd-name { font-weight: 600; font-size: .8125rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+                                .accd-row .accd-sub { font-size: .72rem; color: var(--vz-secondary-color, #878a99); }
+                            </style>
+
                             <!-- Row 5: Institutional Achievements (2026-11 — moved out of the header-triggered
                                  modal into its own always-visible section at the bottom of the Dashboard, below
                                  Executive Briefing). The modal below is kept as the "See more" full list — see
@@ -1149,6 +1177,59 @@
         }
 
 
+
+        // ── International Accreditation dashboard card (2026-11-30) ─────────────────────────────────────
+        // Counts + at most 3 records needing attention (expired, expiring, then in progress). Managing records
+        // happens in Monitoring → Accreditation tab ("View all").
+        function renderAccreditationCard() {
+            var el = document.getElementById('acc-dash-body');
+            if (!el) return;
+            fetch('/api/accreditations', { headers: { 'X-Requested-With': 'ciprms' }, cache: 'no-store' })
+                .then(function (r) { return r.ok ? r.json() : Promise.reject(); })
+                .then(function (rows) {
+                    rows = Array.isArray(rows) ? rows : [];
+                    var inProg = ['Planned', 'Applied', 'Under Assessment'];
+                    var n = {
+                        accredited: rows.filter(function (r) { return r.displayStatus === 'Accredited' || r.displayStatus === 'Expiring Soon'; }).length,
+                        progress: rows.filter(function (r) { return inProg.indexOf(r.displayStatus) !== -1; }).length,
+                        expiring: rows.filter(function (r) { return r.displayStatus === 'Expiring Soon'; }).length,
+                        expired: rows.filter(function (r) { return r.displayStatus === 'Expired'; }).length
+                    };
+                    function tile(icon, cls, num, lbl) {
+                        return '<div class="accd-tile"><span class="accd-ico ' + cls + '"><i class="' + icon + '"></i></span><div><div class="accd-num">' + num + '</div><div class="accd-lbl">' + lbl + '</div></div></div>';
+                    }
+                    var html = '<div class="accd-tiles mb-3">' +
+                        tile('ri-award-fill', 'bg-success-subtle text-success', n.accredited, 'Accredited') +
+                        tile('ri-loader-4-line', 'bg-primary-subtle text-primary', n.progress, 'In progress') +
+                        tile('ri-alarm-warning-line', 'bg-warning-subtle text-warning', n.expiring, 'Expiring ≤ 90 days') +
+                        tile('ri-close-circle-line', 'bg-danger-subtle text-danger', n.expired, 'Expired') + '</div>';
+
+                    var rank = function (r) { return r.displayStatus === 'Expired' ? 0 : r.displayStatus === 'Expiring Soon' ? 1 : inProg.indexOf(r.displayStatus) !== -1 ? 2 : 9; };
+                    var attention = rows.filter(function (r) { return rank(r) < 9; })
+                        .sort(function (a, b) { return rank(a) - rank(b) || (a.daysLeft == null ? 1e9 : a.daysLeft) - (b.daysLeft == null ? 1e9 : b.daysLeft); })
+                        .slice(0, 3);
+                    var PILL = { 'Expired': 'bg-danger text-white', 'Expiring Soon': 'bg-expiring-solid', 'Planned': 'bg-light text-muted border', 'Applied': 'bg-info-subtle text-info', 'Under Assessment': 'bg-primary-subtle text-primary' };
+                    if (!rows.length) {
+                        html += '<p class="fs-13 text-muted mb-0"><i class="ri-information-line me-1"></i>No accreditations recorded yet — add them in <strong>View all</strong>.</p>';
+                    } else if (!attention.length) {
+                        html += '<p class="fs-13 text-success mb-0"><i class="ri-checkbox-circle-line me-1"></i>All accreditations are valid — nothing needs attention.</p>';
+                    } else {
+                        html += '<div class="fs-11 text-uppercase fw-semibold text-muted mb-1">Needs attention</div>' + attention.map(function (r) {
+                            var when = r.displayStatus === 'Expired' ? 'Expired ' + Math.abs(r.daysLeft) + ' days ago'
+                                : r.displayStatus === 'Expiring Soon' ? 'Expires in ' + r.daysLeft + ' days'
+                                : (r.nextStep ? 'Next: ' + esc(r.nextStep) : 'In progress');
+                            return '<div class="accd-row"><div class="flex-grow-1" style="min-width:0">' +
+                                '<div class="accd-name" title="' + esc(r.body + ' — ' + r.program) + '">' + esc(r.body) + ' <span class="text-muted fw-normal">— ' + esc(r.program) + '</span></div>' +
+                                '<div class="accd-sub">' + when + '</div></div>' +
+                                '<span class="badge table-pill ' + (PILL[r.displayStatus] || 'bg-light text-muted') + '">' + esc(r.displayStatus) + '</span></div>';
+                        }).join('');
+                    }
+                    el.className = '';
+                    el.innerHTML = html;
+                })
+                .catch(function () { el.innerHTML = '<span class="text-muted">Could not load accreditations.</span>'; });
+        }
+        renderAccreditationCard();
 
         // ── Country → ISO2 code, for the flag emoji in "Top Partner Countries" ──
         // Rendered as native Unicode flag emoji rather than an <img> pointed at

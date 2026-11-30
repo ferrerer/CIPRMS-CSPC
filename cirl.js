@@ -4437,6 +4437,56 @@ app.get('/api/notifications/all', requireAdmin, async (req, res) => {
 // unscoped by an under-restricted role, exposing every organization's
 // document metadata — residual S7, Roadmap v2 Phase B1, see
 // docs/SYSTEM_AUDIT_2026-07-16.md.)
+// Document Library list filter (shared by GET /api/documents?page=… and the Document Library report): role scope,
+// then folder, type, nature, search and "acknowledged duplicates only" — exactly what the page is showing.
+function documentLibraryListFilter(user, query) {
+  const roleFilter = Object.assign(
+    OWN_SCOPE_ROLES.includes(user.role)
+      ? { uploadedByEmail: user.email }
+      : {},
+    { requestType: { $ne: 'partnership-lau-review' }, superseded: { $ne: true } }
+  );
+  const filter = { ...roleFilter };
+
+  // Folder/archived — doc.archived/doc.folderId are plain fields on each record, queried here exactly
+  // the same way the Document Library page's own (now-legacy, still used by the facet fetch above)
+  // client-side renderFiltered() filter already works.
+  const folder = query.folder;
+  if (folder === 'archived') {
+    filter.archived = true;
+  } else {
+    filter.archived = { $ne: true };
+    if (folder === 'unfiled') filter.folderId = null;
+    else if (folder && folder !== 'all') { const fid = parseInt(folder, 10); if (Number.isInteger(fid)) filter.folderId = fid; }
+  }
+  // No fixed vocabulary for document type names, so safeQueryString is used without an allow-list —
+  // it still rejects anything that isn't a plain string (e.g. ?type[$ne]=X), which is the actual risk.
+  const safeDocType = safeQueryString(query.type);
+  if (safeDocType && safeDocType !== 'All') filter.type = safeDocType;
+  // Nature of Partnership tag — same rule as the client filter: only ever narrows MOA/MOU records;
+  // "Other" means an MOA/MOU with no confidently-extracted nature (missing, null, or empty string).
+  const safeTag = safeQueryString(query.tag);
+  if (safeTag && safeTag !== 'All') {
+    // A specific MOA or MOU already picked in the Type dropdown (safeDocType, computed above) narrows
+    // further; anything else → both.
+    filter.type = (safeDocType === 'MOA' || safeDocType === 'MOU') ? safeDocType : { $in: ['MOA', 'MOU'] };
+    filter.nature = safeTag === 'Other' ? { $in: [null, ''] } : safeTag;
+  }
+  const search = (query.search || '').trim();
+  if (search) {
+    const re = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    // Mirrors the client's matchesSearch exactly: title, institution/partner, OCR text, and keywords —
+    // a regex against an array field (searchKeywords) already matches if ANY element matches.
+    filter.$or = [{ title: re }, { institution: re }, { partner: re }, { ocrText: re }, { searchKeywords: re }];
+  }
+  // Acknowledged-duplicate filter (2026-11 duplicate-warning follow-up) — lets Administrator/Staff review
+  // every document someone chose "Upload anyway" on despite a match. Any role can pass it (the role-scope
+  // filter above still applies first), but only Admin/Staff's shared library has enough breadth for this
+  // to be a meaningful review tool.
+  if (query.acknowledgedOnly === 'true') filter.duplicateAcknowledged = true;
+  return filter;
+}
+
 app.get('/api/documents', requireUploader, async (req, res) => {
   try {
     const db = getDb();
@@ -4476,44 +4526,7 @@ app.get('/api/documents', requireUploader, async (req, res) => {
 
     const page = Math.max(1, parseInt(req.query.page, 10) || 1);
     const pageSize = [9, 10, 12, 15, 25, 30, 50].includes(parseInt(req.query.pageSize, 10)) ? parseInt(req.query.pageSize, 10) : 9;
-    const filter = { ...roleFilter };
-
-    // Folder/archived — doc.archived/doc.folderId are plain fields on each record, queried here exactly
-    // the same way the Document Library page's own (now-legacy, still used by the facet fetch above)
-    // client-side renderFiltered() filter already works.
-    const folder = req.query.folder;
-    if (folder === 'archived') {
-      filter.archived = true;
-    } else {
-      filter.archived = { $ne: true };
-      if (folder === 'unfiled') filter.folderId = null;
-      else if (folder && folder !== 'all') { const fid = parseInt(folder, 10); if (Number.isInteger(fid)) filter.folderId = fid; }
-    }
-    // No fixed vocabulary for document type names, so safeQueryString is used without an allow-list —
-    // it still rejects anything that isn't a plain string (e.g. ?type[$ne]=X), which is the actual risk.
-    const safeDocType = safeQueryString(req.query.type);
-    if (safeDocType && safeDocType !== 'All') filter.type = safeDocType;
-    // Nature of Partnership tag — same rule as the client filter: only ever narrows MOA/MOU records;
-    // "Other" means an MOA/MOU with no confidently-extracted nature (missing, null, or empty string).
-    const safeTag = safeQueryString(req.query.tag);
-    if (safeTag && safeTag !== 'All') {
-      // A specific MOA or MOU already picked in the Type dropdown (safeDocType, computed above) narrows
-      // further; anything else → both.
-      filter.type = (safeDocType === 'MOA' || safeDocType === 'MOU') ? safeDocType : { $in: ['MOA', 'MOU'] };
-      filter.nature = safeTag === 'Other' ? { $in: [null, ''] } : safeTag;
-    }
-    const search = (req.query.search || '').trim();
-    if (search) {
-      const re = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-      // Mirrors the client's matchesSearch exactly: title, institution/partner, OCR text, and keywords —
-      // a regex against an array field (searchKeywords) already matches if ANY element matches.
-      filter.$or = [{ title: re }, { institution: re }, { partner: re }, { ocrText: re }, { searchKeywords: re }];
-    }
-    // Acknowledged-duplicate filter (2026-11 duplicate-warning follow-up) — lets Administrator/Staff review
-    // every document someone chose "Upload anyway" on despite a match. Any role can pass it (the role-scope
-    // filter above still applies first), but only Admin/Staff's shared library has enough breadth for this
-    // to be a meaningful review tool.
-    if (req.query.acknowledgedOnly === 'true') filter.duplicateAcknowledged = true;
+    const filter = documentLibraryListFilter(req.session.user, req.query);
 
     const totalCount = await db.collection('documents').countDocuments(filter);
     // Latest upload first (2026-11-25): order by the actual upload time, not just the record id — a file archived
@@ -8244,6 +8257,297 @@ app.get('/api/reports/comparison/multi/excel', requireStaffAccess, async (req, r
   }
 });
 
+// ── MODULE REPORTS (2026-11-30): Document Library + each Requests tab ─────────────────────────────────────
+// GET /api/reports/module/:kind/:format — kind: documents | pr (Partnership Requests) | dr (Document Requests) |
+// cdr (College Requests); format: pdf | excel. Each report follows the filters the page is showing (sent as the
+// same query params the page itself uses), with the same role scoping as the page's own list endpoint, on the
+// CSPC-CIRL letterhead (renderTablePdf / sendTableExcel).
+
+// Generic letterhead Excel table — the Excel twin of renderTablePdf().
+async function sendTableExcel(res, { title, filename, subtitle, summaryLine, columns, rows, wrapKeys }) {
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = 'CIPRMS';
+  workbook.created = new Date();
+  const sheet = workbook.addWorksheet(String(title).slice(0, 31).replace(/[\\/?*[\]:]/g, ' '), {
+    pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 }
+  });
+  const lastCol = sheet.getColumn(columns.length).letter;
+  const merged = (text, { bold = false, size = 10, color = 'FF000000', height = 16 } = {}) => {
+    const r = sheet.addRow([]);
+    r.height = height;
+    sheet.mergeCells(`A${r.number}:${lastCol}${r.number}`);
+    const cell = r.getCell(1);
+    cell.value = text;
+    cell.font = { bold, size, color: { argb: color } };
+    cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+  };
+  merged('Republic of the Philippines', { size: 9, color: 'FF444444' });
+  merged('CAMARINES SUR POLYTECHNIC COLLEGES', { bold: true, size: 13 });
+  merged('Nabua, Camarines Sur', { size: 9, color: 'FF444444' });
+  merged('Telephone No. (054) 288-4421 to 23 local 206  |  cspcinternational@cspc.edu.ph', { size: 9, color: 'FF444444' });
+  merged('CENTER FOR INTERNATIONAL RELATIONS AND LINKAGES', { bold: true, size: 11, color: 'FF0A3D91' });
+  merged(String(title).toUpperCase(), { bold: true, size: 14, color: 'FF0A58CA', height: 20 });
+  if (subtitle) merged(subtitle, { size: 9, color: 'FF444444' });
+  if (summaryLine) merged(summaryLine, { bold: true, size: 9, color: 'FF444444', height: 28 });
+  sheet.addRow([]);
+  columns.forEach((c, i) => { sheet.getColumn(i + 1).width = c.xlsWidth || Math.max(10, Math.round(c.width / 5)); });
+  const border = { top: { style: 'thin', color: { argb: 'FFB7C0CC' } }, left: { style: 'thin', color: { argb: 'FFB7C0CC' } }, bottom: { style: 'thin', color: { argb: 'FFB7C0CC' } }, right: { style: 'thin', color: { argb: 'FFB7C0CC' } } };
+  const header = sheet.addRow(columns.map(c => c.label));
+  header.height = 18;
+  header.eachCell(cell => {
+    cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0A58CA' } };
+    cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    cell.border = border;
+  });
+  rows.forEach((r, idx) => {
+    const row = sheet.addRow(columns.map(c => (r[c.key] == null ? '' : r[c.key])));
+    const fill = idx % 2 === 1 ? 'FFF5F7FA' : 'FFFFFFFF';
+    row.eachCell({ includeEmpty: true }, cell => {
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: fill } };
+      cell.border = border;
+      cell.alignment = { vertical: 'middle' };
+    });
+  });
+  if (rows.length) {
+    excelFormatHelper.applyLongTextWrap(sheet, {
+      wrapColumnKeys: [],
+      firstDataRow: header.number + 1,
+      lastDataRow: sheet.rowCount,
+      headerRowNumber: header.number
+    });
+    (wrapKeys || []).forEach((k) => {
+      const i = columns.findIndex(c => c.key === k);
+      if (i !== -1) sheet.getColumn(i + 1).eachCell((cell, n) => { if (n > header.number) cell.alignment = { vertical: 'top', wrapText: true }; });
+    });
+  }
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}.xlsx"`);
+  await workbook.xlsx.write(res);
+  res.end();
+}
+
+function reportStatusSummary(rows, key = 'status') {
+  const counts = {};
+  rows.forEach((r) => { const s = r[key] || 'Unspecified'; counts[s] = (counts[s] || 0) + 1; });
+  return `Total: ${rows.length}` + (rows.length ? '   ·   ' + Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([s, n]) => `${s}: ${n}`).join('   ·   ') : '');
+}
+const reportDate = (v) => {
+  if (!v) return '';
+  const d = new Date(v);
+  return isNaN(d) ? String(v) : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+};
+const reportFilterText = (pairs) => {
+  const parts = pairs.filter(([, v]) => v && v !== 'All').map(([k, v]) => `${k}: ${v}`);
+  return parts.length ? 'Filters — ' + parts.join(' · ') : 'All records';
+};
+const reportSearchRegex = (q) => q ? new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') : null;
+
+// Validity for the Document Library report: both dates in one format ("Mar 20, 2023 – Dec 23, 2024"), from the
+// extracted start/end dates when they can be read; an unreadable date is shown as it was written, a missing end
+// date as "No end date" (was "?").
+function reportValidity(d) {
+  const e = d.expiration || {};
+  const fmt = (v) => { if (!v) return ''; const t = new Date(v); return isNaN(t) ? String(v) : t.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); };
+  if (e.startDate || e.endDate) return `${fmt(e.startDate) || 'No start date'} – ${fmt(e.endDate) || 'No end date'}`;
+  return d.validity ? String(d.validity).replace(/–\s*\?$/, '– No end date') : '';
+}
+
+const MODULE_REPORTS = {
+  // Document Library — same filter as the page (folder, type, nature, search, acknowledged duplicates).
+  documents: async (db, user, q) => {
+    const filter = documentLibraryListFilter(user, q);
+    const docs = await db.collection('documents').aggregate([
+      { $match: filter },
+      { $addFields: { _sortUploaded: { $convert: { input: '$uploadedAt', to: 'date', onError: null, onNull: null } } } },
+      { $sort: { _sortUploaded: -1, id: -1 } },
+      { $project: { ocrText: 0, _sortUploaded: 0 } }
+    ]).toArray();
+    const folderLabel = q.folder === 'archived' ? 'Archived' : q.folder === 'unfiled' ? 'Unfiled' : (q.folder && q.folder !== 'all' ? 'Selected folder' : '');
+    return {
+      title: 'Document Library Report', filename: 'Document_Library_Report',
+      cards: [
+        { label: 'Total Documents', color: 'primary', count: (rows) => rows.length },
+        { label: 'MOA', color: 'success', count: (rows) => rows.filter(x => x.type === 'MOA').length },
+        { label: 'MOU', color: 'info', count: (rows) => rows.filter(x => x.type === 'MOU').length },
+        { label: 'Other Documents', color: 'secondary', count: (rows) => rows.filter(x => x.type !== 'MOA' && x.type !== 'MOU').length }
+      ],
+      filters: [['Folder', folderLabel], ['Type', q.type], ['Nature', q.tag], ['Search', q.search], ['Acknowledged duplicates only', q.acknowledgedOnly === 'true' ? 'Yes' : '']],
+      summaryKey: 'type',
+      columns: [
+        { key: 'n', label: '#', width: 22, align: 'center' },
+        { key: 'title', label: 'Title', width: 190 },
+        { key: 'type', label: 'Type', width: 70 },
+        { key: 'partner', label: 'Institution / Partner', width: 130 },
+        { key: 'nature', label: 'Nature', width: 70 },
+        { key: 'country', label: 'Country', width: 60 },
+        { key: 'validity', label: 'Validity', width: 90 },
+        { key: 'status', label: 'Status', width: 60, align: 'center' },
+        { key: 'uploadedBy', label: 'Uploaded By', width: 80 },
+        { key: 'uploaded', label: 'Date Uploaded', width: 66, align: 'center' }
+      ],
+      rows: docs.map((d, i) => ({
+        n: i + 1, title: d.title || d.originalFilename || '', type: d.type || '',
+        partner: (d.partner && d.partner !== 'Unknown' ? d.partner : '') || d.institution || '',
+        nature: (d.type === 'MOA' || d.type === 'MOU') ? (d.nature || 'Other') : (d.nature || ''),
+        country: d.country || '', validity: reportValidity(d),
+        status: d.archived ? 'Archived' : (d.status || ''), uploadedBy: d.uploadedBy || '', uploaded: reportDate(d.uploadedAt) || d.date || ''
+      })),
+      wrapKeys: ['title', 'partner']
+    };
+  },
+
+  // Partnership Requests tab — same search (id, submitter, institution, country) and status filter as the page.
+  pr: async (db, user, q) => {
+    const scope = REQUEST_VIEW_ALL_ROLES.includes(user.role) ? {} : { submittedByEmail: user.email };
+    let rows = await db.collection('requests').find({ ...scope, status: { $ne: 'Draft' } }).sort({ id: -1 }).toArray();
+    const s = String(q.q || '').trim().toLowerCase();
+    if (s) rows = rows.filter(r => [r.id, r.requestedBy || r.by || r.requestor, r.institution || r.inst, r.country].join(' ').toLowerCase().includes(s));
+    if (q.status) rows = rows.filter(r => r.status === q.status);
+    const kindOf = (r) => r.isCollegeReport ? 'College Partnership Report' : r.isRenewal ? 'Renewal' : r.isSubmission ? 'MOA/MOU Submission' : (r.initiatedBy === 'institution' ? 'Institution-initiated' : 'New Partnership');
+    return {
+      title: 'Partnership Requests Report', filename: 'Partnership_Requests_Report',
+      cards: [
+        { label: 'Total Requests', color: 'primary', count: (rows) => rows.length },
+        { label: 'Pending', color: 'warning', count: (rows) => rows.filter(x => x.status === 'Pending').length },
+        { label: 'Under Review', color: 'info', count: (rows) => rows.filter(x => x.status === 'Under Review').length },
+        { label: 'Approved', color: 'success', count: (rows) => rows.filter(x => x.status === 'Approved').length }
+      ],
+      filters: [['Status', q.status], ['Search', q.q]],
+      columns: [
+        { key: 'n', label: '#', width: 22, align: 'center' },
+        { key: 'id', label: 'Request ID', width: 50, align: 'center' },
+        { key: 'by', label: 'Submitted By', width: 110 },
+        { key: 'inst', label: 'Institution', width: 160 },
+        { key: 'country', label: 'Country', width: 70 },
+        { key: 'type', label: 'Agreement Type', width: 80 },
+        { key: 'kind', label: 'Request Kind', width: 90 },
+        { key: 'date', label: 'Date Submitted', width: 70, align: 'center' },
+        { key: 'status', label: 'Status', width: 70, align: 'center' }
+      ],
+      rows: rows.map((r, i) => ({
+        n: i + 1, id: r.id, by: r.requestedBy || r.by || r.requestor || '', inst: r.institution || r.inst || '',
+        country: r.country || '', type: r.type || '', kind: kindOf(r), date: r.date || reportDate(r.createdAt), status: r.status || ''
+      })),
+      wrapKeys: ['inst']
+    };
+  },
+
+  // Document Requests tab — same search (institution, requester) and workflow-status filter as the page.
+  dr: async (db, user, q) => {
+    let rows = withDrCanonicalStatus(await db.collection('documentrequests').find({}).sort({ id: -1 }).toArray());
+    const s = String(q.q || '').trim().toLowerCase();
+    if (s) rows = rows.filter(r => [r.institution || '', r.requestedBy || ''].join(' ').toLowerCase().includes(s));
+    if (q.status) rows = rows.filter(r => (r.canonicalStatus || r.status) === q.status);
+    return {
+      title: 'Document Requests Report', filename: 'Document_Requests_Report',
+      cards: [
+        { label: 'Total Requests', color: 'primary', count: (rows) => rows.length },
+        { label: 'In Progress', color: 'warning', count: (rows) => rows.filter(x => ['Received', 'Preparing', 'Awaiting for Approval'].includes(x.status)).length },
+        { label: 'Approved / Release', color: 'info', count: (rows) => rows.filter(x => x.status === 'Approved' || x.status === 'Release').length },
+        { label: 'Completed', color: 'success', count: (rows) => rows.filter(x => x.status === 'Completed').length }
+      ],
+      filters: [['Status', q.status], ['Search', q.q]],
+      columns: [
+        { key: 'n', label: '#', width: 22, align: 'center' },
+        { key: 'inst', label: 'Institution', width: 130 },
+        { key: 'docs', label: 'Document(s) Requested', width: 200 },
+        { key: 'form', label: 'Form', width: 60, align: 'center' },
+        { key: 'notes', label: 'Notes', width: 130 },
+        { key: 'by', label: 'Requested By', width: 100 },
+        { key: 'date', label: 'Date', width: 66, align: 'center' },
+        { key: 'status', label: 'Status', width: 80, align: 'center' }
+      ],
+      rows: rows.map((r, i) => ({
+        n: i + 1, inst: r.institution || '',
+        docs: (Array.isArray(r.documentTypes) && r.documentTypes.length ? r.documentTypes : [r.documentType].filter(Boolean)).join('; '),
+        form: r.documentForm || '', notes: r.notes || '', by: r.requestedBy || '', date: r.date || reportDate(r.createdAt), status: r.canonicalStatus || r.status || ''
+      })),
+      wrapKeys: ['docs', 'notes']
+    };
+  },
+
+  // College Requests tab — same status filter and search (title, type, Dean name/college) as the page.
+  cdr: async (db, user, q) => {
+    const filter = {};
+    const st = safeQueryString(q.status, CDR_STATUSES);
+    if (st) filter.status = st;
+    const rx = reportSearchRegex(String(q.q || '').trim().slice(0, 100));
+    if (rx) filter.$or = [{ title: rx }, { requestType: rx }, { assignedDeanName: rx }, { assignedCollege: rx }, { 'assignedDeans.name': rx }, { 'assignedDeans.college': rx }];
+    const rows = await db.collection('collegedeanrequests').find(filter).sort({ id: -1 }).toArray();
+    const deansOf = (r) => (Array.isArray(r.assignedDeans) && r.assignedDeans.length) ? r.assignedDeans : (r.assignedDeanName ? [{ name: r.assignedDeanName, college: r.assignedCollege || '' }] : []);
+    return {
+      title: 'College Requests Report', filename: 'College_Requests_Report',
+      cards: [
+        { label: 'Total Requests', color: 'primary', count: (rows) => rows.length },
+        { label: 'Pending', color: 'warning', count: (rows) => rows.filter(x => x.status === 'Pending').length },
+        { label: 'Submitted', color: 'info', count: (rows) => rows.filter(x => x.status === 'Submitted' || x.status === 'Returned for Revision').length },
+        { label: 'Completed', color: 'success', count: (rows) => rows.filter(x => x.status === 'Completed').length }
+      ],
+      filters: [['Status', st], ['Search', q.q]],
+      columns: [
+        { key: 'n', label: '#', width: 22, align: 'center' },
+        { key: 'title', label: 'Title', width: 170 },
+        { key: 'type', label: 'Type', width: 80 },
+        { key: 'deans', label: 'College Dean(s)', width: 130 },
+        { key: 'college', label: 'College', width: 110 },
+        { key: 'deadline', label: 'Deadline', width: 66, align: 'center' },
+        { key: 'created', label: 'Date Created', width: 66, align: 'center' },
+        { key: 'status', label: 'Status', width: 80, align: 'center' }
+      ],
+      rows: rows.map((r, i) => {
+        const d = deansOf(r);
+        return {
+          n: i + 1, title: r.title || '', type: r.requestType || '', deans: d.map(x => x.name).join(', '),
+          college: d.map(x => x.college).filter(Boolean).join(', '), deadline: reportDate(r.deadline), created: reportDate(r.createdAt), status: r.status || ''
+        };
+      }),
+      wrapKeys: ['title', 'deans']
+    };
+  }
+};
+
+app.get('/api/reports/module/:kind/:format', requireStaffAccess, async (req, res) => {
+  const build = MODULE_REPORTS[req.params.kind];
+  const format = req.params.format;
+  if (!build || !['pdf', 'excel', 'preview'].includes(format)) return res.status(404).json({ error: 'Unknown report.' });
+  const q = {};
+  for (const k of ['folder', 'type', 'tag', 'search', 'acknowledgedOnly', 'status', 'q']) {
+    const v = safeQueryString(req.query[k]);
+    if (v) q[k] = v.slice(0, 200);
+  }
+  try {
+    const db = getDb();
+    const r = await build(db, req.session.user, q);
+    const now = new Date().toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+    const subtitle = `Generated ${now} by ${req.session.user.name} · ${reportFilterText(r.filters)}`;
+    const summaryLine = reportStatusSummary(r.rows, r.summaryKey || 'status');
+    // Preview (2026-11-30): the same report as JSON for the in-page preview window — like Monitoring's Generate
+    // Report — before the user exports it. Not logged; only an actual export is.
+    if (format === 'preview') {
+      const countBy = (key) => r.rows.reduce((m, row) => { const v = row[key] || 'Unspecified'; m[v] = (m[v] || 0) + 1; return m; }, {});
+      return res.json({
+        title: r.title, generatedDate: now, generatedBy: req.session.user.name, totalRecords: r.rows.length,
+        filters: r.filters.map(([label, value]) => ({ label, value: value || '' })),
+        cards: (r.cards || []).map((c) => ({ ...c, value: c.count(r.rows) })).map(({ count, ...c }) => c),
+        breakdown: countBy(r.summaryKey || 'status'),
+        columns: r.columns.map((c) => ({ key: c.key, label: c.label, align: c.align || '' })),
+        rows: r.rows
+      });
+    }
+    await logActivity(db, req.session.user, 'EXPORT', `${r.title} generated (${format === 'pdf' ? 'PDF' : 'Excel'}, ${r.rows.length} records)`, { category: 'Report', status: 'success' });
+    if (format === 'pdf') {
+      renderTablePdf(res, { title: r.title, filename: r.filename, subtitle, summaryLine, columns: r.columns, rows: r.rows });
+    } else {
+      await sendTableExcel(res, { title: r.title, filename: r.filename, subtitle, summaryLine, columns: r.columns, rows: r.rows, wrapKeys: r.wrapKeys });
+    }
+  } catch (err) {
+    console.error('❌ Module report error:', err);
+    if (!res.headersSent) res.status(500).json({ error: 'Unable to generate the report right now. Please try again.' });
+    else if (!res.writableEnded) res.end();
+  }
+});
+
 app.get('/api/reports/activitylog/pdf', requireStaffAccess, async (req, res) => {
   try {
     const db = getDb();
@@ -8781,6 +9085,7 @@ function inferAuditCategory(action, record) {
   if (/^(User (created|updated|deleted)|Account activated)/i.test(r)) return 'User Management';
   if (/report|export|preview/i.test(r)) return 'Report';
   if (/achievement/i.test(r)) return 'Achievement';
+  if (/college activity/i.test(r)) return 'College Activity';
   if (/target/i.test(r)) return 'Target';
   if (/college .*request|college request/i.test(r)) return 'College Request';
   if (/document request/i.test(r)) return 'Document Request';
@@ -9008,7 +9313,7 @@ function calendarAudience(ev) {
   if (!ev) return realtime.audience.roles(['Administrator']);
   if (ev.forEveryone) return realtime.audience.all();
   const invited = [...(ev.recipientEmails || []), ...(ev.participantEmails || []), ...(ev.googleAttendeeEmails || []), ev.createdByEmail];
-  const staffRoles = Array.isArray(ev.recipientEmails) ? ['Administrator'] : ['Administrator', 'Staff'];
+  const staffRoles = ['Administrator', 'Staff'];   // CIRL Staff see every event, like Administrator (2026-11-30)
   return realtime.audience.merge(realtime.audience.roles(staffRoles), realtime.audience.emails(invited));
 }
 
@@ -9196,6 +9501,8 @@ function notificationHref(role, n) {
   const rawId = params.get('id');
   const id = rawId && /^\d+$/.test(rawId) ? rawId : null;
   if (kind === 'calendar') return pages.calendar + (id ? '?id=' + id : '');
+  // College Activities (2026-11-30) live in a Monitoring tab for both the Dean and CIRL.
+  if (params.get('tab') === 'activities' && role !== 'potential_partner' && role !== 'LAU') return pages.monitoring + '?tab=activities' + (id ? '&id=' + id : '');
 
   // Partnership (pr), Document (dr) or College (cdr) request — from the link's own marker, else the
   // notification's tag. 'cdr' added 2026-11 (College Requests gained its own ?open=cdr&id= deep link on
@@ -9798,7 +10105,9 @@ function calendarEventView(ev, user, now) {
 // names them (recipient / participant / Google attendee) or one explicitly created for "All Users" (forEveryone).
 const INVITE_ONLY_CALENDAR_ROLES = ['Auth. Personnel', 'potential_partner'];
 function calendarFeedFilter(user) {
-  if (user.role === 'Administrator') return {};
+  // CIRL Staff (2026-11-30): same full view as Administrator — Staff get the same notifications as Administrator,
+  // so every event they are told about must also be on their calendar.
+  if (user.role === 'Administrator' || user.role === 'Staff') return {};
   if (INVITE_ONLY_CALENDAR_ROLES.includes(user.role)) {
     const mine = [...new Set([user.email, meetingTime.emailKey(user.email)].filter(Boolean))];
     return {
@@ -9976,7 +10285,22 @@ function validateCalendarEventFields(fields, merged) {
 // role actually has (mirrors prLinkForRole's per-role navigation for
 // Partnership Request notifications) so a click opens the event detail modal
 // immediately instead of landing on a blank calendar.
-async function notifyCalendarParticipants(db, entry, users, actorName, mentionedEmails) {
+// CIRL Staff receive the same calendar notifications as Administrator (2026-11-30): when an event notifies at least
+// one Administrator (they were invited, or the event was updated/cancelled), every active Staff account is told too —
+// except whoever made the change, and anyone already on the list.
+async function cirlStaffAlsoNotified(db, emails, actorEmail) {
+  const list = (emails || []).filter(Boolean);
+  if (!list.length) return [];
+  const keys = new Set(list.map(e => meetingTime.emailKey(e)));
+  const hasAdmin = await db.collection('users').countDocuments({ role: 'Administrator', email: { $in: [...new Set([...list, ...keys])] } });
+  if (!hasAdmin) return [];
+  const actor = meetingTime.emailKey(actorEmail || '');
+  const staff = await db.collection('users').find({ role: 'Staff', status: { $ne: 'Inactive' } }, { projection: { email: 1, role: 1 } }).toArray();
+  return staff.filter(u => u.email && !keys.has(meetingTime.emailKey(u.email)) && meetingTime.emailKey(u.email) !== actor);
+}
+
+async function notifyCalendarParticipants(db, entry, users, actorName, mentionedEmails, actorEmail) {
+  users = [...users, ...await cirlStaffAlsoNotified(db, users.map(u => u.email), actorEmail)];
   const roleOfEmail = new Map(users.map(u => [u.email, u.role]));
   const CALENDAR_LINK_BY_ROLE = {
     'Administrator': '/calendar?id=' + entry.id,
@@ -10148,7 +10472,7 @@ app.post('/api/calendarevents', requireStaffAccess, announce('calendar'), async 
     }
     if (!entry) throw new Error('Could not allocate an id for the new event.');
 
-    await notifyCalendarParticipants(db, entry, participants.users, req.session.user.name, participants.mentionedEmails);
+    await notifyCalendarParticipants(db, entry, participants.users, req.session.user.name, participants.mentionedEmails, req.session.user.email);
 
     // Google Calendar sync (2026-08-02) — best-effort, alongside (not instead
     // of) the in-app notification above. Only attempted when there's a real
@@ -10266,7 +10590,7 @@ app.patch('/api/calendarevents/:id', requireStaffAccess, announce('calendar'), a
     const newMentioned = patchParticipants
       ? patchParticipants.mentionedEmails.filter(e => !existingAttendeeKeys.has(meetingTime.emailKey(e)))
       : [];
-    if (newlyInvited.length || newMentioned.length) await notifyCalendarParticipants(db, updated, newlyInvited, req.session.user.name, newMentioned);
+    if (newlyInvited.length || newMentioned.length) await notifyCalendarParticipants(db, updated, newlyInvited, req.session.user.name, newMentioned, req.session.user.email);
 
     // Notify existing participants if schedule details (title, start, end, location) changed. Reads the
     // post-update attendee list (not the pre-update `existing` one) minus this call's own newlyInvited, so
@@ -10277,6 +10601,7 @@ app.patch('/api/calendarevents/:id', requireStaffAccess, announce('calendar'), a
     if (scheduleChanged) {
       const newlyInvitedSet = new Set((newlyInvited || []).map(u => meetingTime.emailKey(u.email)));
       const existingAttendees = eventParticipantList(updated).filter(e => !newlyInvitedSet.has(meetingTime.emailKey(e)));
+      existingAttendees.push(...(await cirlStaffAlsoNotified(db, eventParticipantList(updated), req.session.user.email)).map(u => u.email));
       if (existingAttendees.length) {
         const actorName = req.session && req.session.user ? req.session.user.name : 'CIRL Staff';
         await notifyUsers(db, existingAttendees, {
@@ -10327,7 +10652,8 @@ app.delete('/api/calendarevents/:id', requireStaffAccess, announce('calendar', {
     }
     await db.collection('calendarevents').deleteOne({ id });
     if (existing) {
-      const attendees = eventParticipantList(existing);
+      const attendees = eventParticipantList(existing).slice();
+      attendees.push(...(await cirlStaffAlsoNotified(db, attendees, req.session.user.email)).map(u => u.email));
       if (attendees.length) {
         const actorName = req.session && req.session.user ? req.session.user.name : 'CIRL Staff';
         await notifyUsers(db, attendees, {
@@ -11317,6 +11643,11 @@ async function isOwnerOfLinkedRequest(db, doc, email) {
     const target = await db.collection('collegedeanrequests').findOne({ id: doc.requestId });
     return !!(target && isAssignedDean(target, email));
   }
+  // College Activities (2026-11-30): the Dean who recorded the activity owns every file on it.
+  if (doc.requestType === 'college-activity') {
+    const act = await db.collection('collegeactivities').findOne({ id: doc.requestId });
+    return !!(act && act.createdByEmail === email);
+  }
   // LAU Internal Review Uploads (2026-11): a document archived under this tag (POST
   // /api/requests/:id/lau-review) must NEVER be reachable by the request's own submitter, unlike every
   // other requestType above/below — explicitly false here rather than falling through to the generic
@@ -12276,6 +12607,433 @@ app.delete('/api/accreditations/:id', requireAdmin, async (req, res) => {
   } catch (err) {
     console.error('❌ Accreditation delete error:', err);
     res.status(500).json({ error: 'Unable to delete the accreditation right now. Please try again.' });
+  }
+});
+
+// ── COLLEGE ACTIVITIES (2026-11-30) ───────────────────────────────────────────────────────────────────────
+// A College Dean records an activity its college carries out (a seminar, a mobility, a visit, …) and uploads
+// the documents that activity requires. Which documents are required depends on the activity type
+// (COLLEGE_ACTIVITY_TYPES below). The Dean keeps it as a Draft until every required document is in, then
+// submits it to CIRL; Administrator/Staff review it (Approved, or Returned with remarks so the Dean can fix
+// and submit again). Files go through the normal Document Library archive (requestType 'college-activity').
+//   Draft → Pending → Approved | Returned → (Dean edits) → Pending …
+const COLLEGE_ACTIVITY_DOCS = {
+  proposal: 'Activity Proposal / Concept Note',
+  memo: 'Approved Memorandum / Office Order',
+  travel: 'Travel Authority / Travel Order',
+  attendance: 'Attendance Sheet',
+  certificate: 'Certificate of Participation / Completion',
+  output: 'Research Output / Progress Report',
+  narrative: 'Narrative Report',
+  photos: 'Photo Documentation'
+};
+const COLLEGE_ACTIVITY_TYPES = {
+  'Seminar / Workshop / Training': ['proposal', 'memo', 'attendance', 'narrative', 'photos'],
+  'Conference / Forum': ['proposal', 'memo', 'certificate', 'narrative', 'photos'],
+  'Student Mobility / Exchange': ['proposal', 'memo', 'travel', 'certificate', 'narrative'],
+  'Faculty / Staff Mobility': ['proposal', 'memo', 'travel', 'certificate', 'narrative'],
+  'Research Collaboration': ['proposal', 'memo', 'output', 'narrative'],
+  'Benchmarking / Visit': ['proposal', 'memo', 'attendance', 'narrative', 'photos'],
+  'Extension / Community Outreach': ['proposal', 'memo', 'attendance', 'narrative', 'photos'],
+  'Cultural / Sports Exchange': ['proposal', 'memo', 'attendance', 'narrative', 'photos'],
+  'Other': ['proposal', 'memo', 'narrative', 'photos']
+};
+const COLLEGE_ACTIVITY_MODES = ['Face-to-face', 'Online', 'Hybrid'];
+const COLLEGE_ACTIVITY_EDITABLE = ['Draft', 'Returned'];
+
+// Adds the checklist the pages show: every required document with the files uploaded for it, plus any
+// "Other supporting document" files, and how many required documents are still missing.
+function collegeActivityView(a) {
+  const docs = Array.isArray(a.documents) ? a.documents : [];
+  const required = (COLLEGE_ACTIVITY_TYPES[a.activityType] || COLLEGE_ACTIVITY_TYPES.Other).map((key) => ({
+    key, label: COLLEGE_ACTIVITY_DOCS[key], files: docs.filter((d) => d.key === key)
+  }));
+  const done = required.filter((r) => r.files.length).length;
+  return {
+    ...a,
+    checklist: required,
+    otherFiles: docs.filter((d) => d.key === 'other'),
+    requiredCount: required.length,
+    completedCount: done,
+    complete: done === required.length
+  };
+}
+
+function validateCollegeActivityInput(body) {
+  const str = (v, max) => String(v == null ? '' : v).trim().slice(0, max);
+  const isoDate = (v) => { const t = str(v, 10); return /^\d{4}-\d{2}-\d{2}$/.test(t) && !isNaN(new Date(t)) ? t : ''; };
+  const participants = parseInt(body.participants, 10);
+  const value = {
+    title: str(body.title, 300),
+    activityType: str(body.activityType, 80),
+    startDate: isoDate(body.startDate),
+    endDate: isoDate(body.endDate),
+    mode: COLLEGE_ACTIVITY_MODES.includes(body.mode) ? body.mode : 'Face-to-face',
+    venue: str(body.venue, 300),
+    partnerInstitution: str(body.partnerInstitution, 300),
+    country: str(body.country, 100),
+    participants: Number.isInteger(participants) && participants >= 0 && participants < 1000000 ? participants : null,
+    description: str(body.description, 4000)
+  };
+  if (!value.title) return { error: 'Enter the activity title.' };
+  if (!COLLEGE_ACTIVITY_TYPES[value.activityType]) return { error: 'Choose the type of activity.' };
+  if (!value.startDate) return { error: 'Enter the date of the activity.' };
+  if (value.endDate && value.endDate < value.startDate) return { error: 'The end date cannot be before the start date.' };
+  return { value };
+}
+
+const isCollegeActivityReviewer = (user) => !!user && REQUEST_REVIEWER_ROLES.includes(user.role);
+
+// Only the Dean who created it may change it; Administrator/Staff may read every submitted one.
+async function loadCollegeActivityFor(req, res, { forEdit } = {}) {
+  const id = parseInt(req.params.id, 10);
+  if (!Number.isInteger(id)) { res.status(400).json({ error: 'Invalid activity id.' }); return null; }
+  const db = getDb();
+  const act = await db.collection('collegeactivities').findOne({ id });
+  const user = req.session.user;
+  const isOwner = !!act && act.createdByEmail === user.email;
+  if (!act || (!isOwner && !(isCollegeActivityReviewer(user) && act.status !== 'Draft'))) {
+    res.status(404).json({ error: 'Activity not found.' });
+    return null;
+  }
+  if (forEdit) {
+    if (!isOwner) { res.status(403).json({ error: 'Only the college that recorded this activity can change it.' }); return null; }
+    if (!COLLEGE_ACTIVITY_EDITABLE.includes(act.status)) {
+      res.status(409).json({ error: `This activity is ${act.status === 'Pending' ? 'waiting for CIRL review' : act.status.toLowerCase()} and can no longer be changed.` });
+      return null;
+    }
+  }
+  return act;
+}
+
+function publishCollegeActivity(act, action) {
+  try {
+    realtime.publish('collegeActivity.updated', { id: act.id, status: act.status, action },
+      realtime.audience.merge(realtime.audience.roles(REQUEST_REVIEWER_ROLES), realtime.audience.emails([act.createdByEmail])));
+  } catch (_) { /* realtime is best-effort */ }
+}
+
+function requireCollegeDean(req, res, next) {
+  const user = req.session && req.session.user;
+  if (!user) return denyAccess(req, res, 401, '/');
+  if (user.role === 'Auth. Personnel') return next();
+  return res.status(403).json({ error: 'Only a College Dean account can record college activities.' });
+}
+
+function requireCollegeActivityAccess(req, res, next) {
+  const user = req.session && req.session.user;
+  if (!user) return denyAccess(req, res, 401, '/');
+  if (user.role === 'Auth. Personnel' || isCollegeActivityReviewer(user)) return next();
+  return denyAccess(req, res, 403, homeForRole(user.role));
+}
+
+app.get('/api/college-activities/types', requireCollegeActivityAccess, (req, res) => {
+  res.json({
+    types: Object.keys(COLLEGE_ACTIVITY_TYPES).map((name) => ({
+      name, required: COLLEGE_ACTIVITY_TYPES[name].map((key) => ({ key, label: COLLEGE_ACTIVITY_DOCS[key] }))
+    })),
+    modes: COLLEGE_ACTIVITY_MODES
+  });
+});
+
+// The Dean's own activities (every status).
+app.get('/api/college-activities/mine', requireCollegeDean, async (req, res) => {
+  try {
+    const rows = await getDb().collection('collegeactivities').find({ createdByEmail: req.session.user.email })
+      .sort({ startDate: -1, createdAt: -1 }).toArray();
+    res.json(rows.map(collegeActivityView));
+  } catch (err) {
+    console.error('❌ College activities (mine) error:', err);
+    res.status(500).json({ error: 'Unable to load your activities right now. Please try again.' });
+  }
+});
+
+// Administrator/Staff: every activity a college has submitted (drafts stay private to the Dean).
+app.get('/api/college-activities', requireStaffAccess, async (req, res) => {
+  try {
+    const rows = await getDb().collection('collegeactivities').find({ status: { $ne: 'Draft' } })
+      .sort({ submittedAt: -1, startDate: -1 }).toArray();
+    res.json(rows.map(collegeActivityView));
+  } catch (err) {
+    console.error('❌ College activities list error:', err);
+    res.status(500).json({ error: 'Unable to load college activities right now. Please try again.' });
+  }
+});
+
+app.get('/api/college-activities/:id', requireCollegeActivityAccess, async (req, res) => {
+  try {
+    const act = await loadCollegeActivityFor(req, res);
+    if (act) res.json(collegeActivityView(act));
+  } catch (err) {
+    console.error('❌ College activity read error:', err);
+    res.status(500).json({ error: 'Unable to load the activity right now. Please try again.' });
+  }
+});
+
+app.post('/api/college-activities', requireCollegeDean, async (req, res) => {
+  const { error, value } = validateCollegeActivityInput(req.body || {});
+  if (error) return res.status(400).json({ error });
+  try {
+    const db = getDb();
+    const me = await db.collection('users').findOne({ email: req.session.user.email }, { projection: { unit: 1 } });
+    const now = new Date().toISOString();
+    const entry = await insertWithNextId(db.collection('collegeactivities'), (id) => ({
+      id, ...value, unit: (me && me.unit) || req.session.user.unit || '',
+      status: 'Draft', documents: [], remarks: '', history: [{ status: 'Draft', at: now, by: req.session.user.name }],
+      createdBy: req.session.user.name, createdByEmail: req.session.user.email, createdAt: now, updatedAt: now
+    }));
+    await logActivity(db, req.session.user, 'ADD', `College activity added: ${value.title} (${value.activityType})`, { category: 'College Activity', status: 'success' });
+    res.json({ success: true, activity: collegeActivityView(entry) });
+  } catch (err) {
+    console.error('❌ College activity create error:', err);
+    res.status(500).json({ error: 'Unable to save the activity right now. Please try again.' });
+  }
+});
+
+app.patch('/api/college-activities/:id', requireCollegeDean, async (req, res) => {
+  const { error, value } = validateCollegeActivityInput(req.body || {});
+  if (error) return res.status(400).json({ error });
+  try {
+    const act = await loadCollegeActivityFor(req, res, { forEdit: true });
+    if (!act) return;
+    const db = getDb();
+    const patch = { ...value, updatedAt: new Date().toISOString() };
+    await db.collection('collegeactivities').updateOne({ id: act.id }, { $set: patch });
+    await logActivity(db, req.session.user, 'EDIT', `College activity updated: ${value.title}`, { category: 'College Activity', status: 'success' });
+    res.json({ success: true, activity: collegeActivityView({ ...act, ...patch }) });
+  } catch (err) {
+    console.error('❌ College activity update error:', err);
+    res.status(500).json({ error: 'Unable to update the activity right now. Please try again.' });
+  }
+});
+
+// Only a Draft can be deleted (once CIRL has seen it, it stays on record).
+app.delete('/api/college-activities/:id', requireCollegeDean, async (req, res) => {
+  try {
+    const act = await loadCollegeActivityFor(req, res, { forEdit: true });
+    if (!act) return;
+    if (act.status !== 'Draft') return res.status(409).json({ error: 'Only a draft can be deleted. This activity has already been sent to CIRL.' });
+    const db = getDb();
+    const docIds = (act.documents || []).map((d) => d.documentId).filter((x) => x != null);
+    if (docIds.length) await db.collection('documents').updateMany({ id: { $in: docIds } }, { $set: { archived: true } });
+    await db.collection('collegeactivities').deleteOne({ id: act.id });
+    await logActivity(db, req.session.user, 'DELETE', `College activity draft deleted: ${act.title}`, { category: 'College Activity', status: 'success' });
+    res.json({ success: true });
+  } catch (err) {
+    console.error('❌ College activity delete error:', err);
+    res.status(500).json({ error: 'Unable to delete the activity right now. Please try again.' });
+  }
+});
+
+// Upload one file for one required document (field "file", body "key"). A requirement can hold several files
+// (e.g. several photos); "other" is for any extra supporting document.
+app.post('/api/college-activities/:id/documents', requireCollegeDean, (req, res) => {
+  uploadDoc.single('file')(req, res, async (err) => {
+    if (err instanceof multer.MulterError) {
+      return res.status(400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'File is too large. Maximum size is 10MB.' : err.message });
+    }
+    if (err) {
+      if (!err.clientSafe) console.error('❌ College activity upload error:', err);
+      return res.status(400).json({ error: err.clientSafe ? err.message : 'Upload failed. Please try again.' });
+    }
+    const drop = () => { if (req.file) fs.unlink(req.file.path, () => {}); };
+    if (!req.file) return res.status(400).json({ error: 'Choose a file to upload.' });
+    try {
+      const act = await loadCollegeActivityFor(req, res, { forEdit: true });
+      if (!act) return drop();
+      const key = String((req.body && req.body.key) || '');
+      const required = COLLEGE_ACTIVITY_TYPES[act.activityType] || COLLEGE_ACTIVITY_TYPES.Other;
+      if (key !== 'other' && !required.includes(key)) { drop(); return res.status(400).json({ error: 'This document is not part of this activity\'s requirements.' }); }
+      if ((act.documents || []).length >= 40) { drop(); return res.status(400).json({ error: 'This activity already has the maximum number of files (40).' }); }
+      if (!verifyMagicBytes(req.file)) { drop(); return res.status(400).json({ error: 'Unsupported file type. Only PDF, JPG, JPEG, PNG, and DOCX are accepted.' }); }
+      const label = key === 'other' ? 'Supporting Document' : COLLEGE_ACTIVITY_DOCS[key];
+      const { documentId, fileLink } = await archiveToDocumentLibrary(req.file.path, req.file.originalname, {
+        documentType: label,
+        title: `${label} – ${act.title}`
+      }, {
+        uploadedBy: req.session.user.name,
+        uploadedByEmail: req.session.user.email,
+        requestId: act.id,
+        requestType: 'college-activity',
+        uploadOnly: true
+      });
+      const file = {
+        key, label, documentId, fileLink,
+        originalFilename: req.file.originalname,
+        uploadedAt: new Date().toISOString(),
+        uploadedBy: req.session.user.name
+      };
+      const db = getDb();
+      await db.collection('collegeactivities').updateOne({ id: act.id }, { $push: { documents: file }, $set: { updatedAt: file.uploadedAt } });
+      await logActivity(db, req.session.user, 'UPLOAD', `College activity document uploaded: ${label} — ${act.title}`, { category: 'College Activity', status: 'success' });
+      res.json({ success: true, activity: collegeActivityView({ ...act, documents: [...(act.documents || []), file] }) });
+    } catch (e) {
+      drop();
+      console.error('❌ College activity document save error:', e);
+      if (!res.headersSent) res.status(500).json({ error: 'Unable to save the file right now. Please try again.' });
+    }
+  });
+});
+
+app.delete('/api/college-activities/:id/documents/:documentId', requireCollegeDean, async (req, res) => {
+  try {
+    const act = await loadCollegeActivityFor(req, res, { forEdit: true });
+    if (!act) return;
+    const documentId = parseInt(req.params.documentId, 10);
+    const file = (act.documents || []).find((d) => d.documentId === documentId);
+    if (!file) return res.status(404).json({ error: 'File not found on this activity.' });
+    const db = getDb();
+    const remaining = act.documents.filter((d) => d.documentId !== documentId);
+    await db.collection('collegeactivities').updateOne({ id: act.id }, { $set: { documents: remaining, updatedAt: new Date().toISOString() } });
+    await db.collection('documents').updateOne({ id: documentId }, { $set: { archived: true } });
+    await logActivity(db, req.session.user, 'DELETE', `College activity document removed: ${file.label} — ${act.title}`, { category: 'College Activity', status: 'success' });
+    res.json({ success: true, activity: collegeActivityView({ ...act, documents: remaining }) });
+  } catch (err) {
+    console.error('❌ College activity document remove error:', err);
+    res.status(500).json({ error: 'Unable to remove the file right now. Please try again.' });
+  }
+});
+
+// Send to CIRL — only when every required document has at least one file.
+app.post('/api/college-activities/:id/submit', requireCollegeDean, async (req, res) => {
+  try {
+    const act = await loadCollegeActivityFor(req, res, { forEdit: true });
+    if (!act) return;
+    const view = collegeActivityView(act);
+    if (!view.complete) {
+      const missing = view.checklist.filter((r) => !r.files.length).map((r) => r.label);
+      return res.status(400).json({ error: `Upload the remaining required documents first: ${missing.join(', ')}.` });
+    }
+    const db = getDb();
+    const now = new Date().toISOString();
+    const resubmitted = act.status === 'Returned';
+    await db.collection('collegeactivities').updateOne({ id: act.id }, {
+      $set: { status: 'Pending', submittedAt: now, updatedAt: now },
+      $push: { history: { status: 'Pending', at: now, by: req.session.user.name, note: resubmitted ? 'Resubmitted' : 'Submitted to CIRL' } }
+    });
+    const updated = { ...act, status: 'Pending', submittedAt: now };
+    await announceCollegeActivitySubmitted(db, req.session.user, updated, resubmitted);
+    res.json({ success: true, activity: collegeActivityView(updated) });
+  } catch (err) {
+    console.error('❌ College activity submit error:', err);
+    res.status(500).json({ error: 'Unable to submit the activity right now. Please try again.' });
+  }
+});
+
+async function announceCollegeActivitySubmitted(db, user, act, resubmitted) {
+  await logActivity(db, user, 'SUBMIT', `College activity ${resubmitted ? 'resubmitted' : 'submitted'}: ${act.title}`, { category: 'College Activity', status: 'success' });
+  const reviewers = await db.collection('users').find({ role: { $in: REQUEST_REVIEWER_ROLES }, status: { $ne: 'Inactive' } }).toArray();
+  if (reviewers.length) {
+    await notifyReviewers(db, reviewers, {
+      module: 'lifecycle', tag: 'College Activity', icon: 'ri-calendar-check-line', color: 'primary',
+      title: `College activity ${resubmitted ? 'resubmitted' : 'submitted'}: ${act.title}`,
+      desc: `${user.name}${act.unit ? ' (' + act.unit + ')' : ''} ${resubmitted ? 'resubmitted' : 'submitted'} "${act.title}" (${act.activityType}) with its required documents for review.`
+    }, (role) => (role === 'Staff' ? '/staff/lifecycle' : '/lifecycle') + '?tab=activities&id=' + act.id);
+  }
+  publishCollegeActivity(act, 'submitted');
+}
+
+// New activity, sent straight to CIRL in one step (2026-11-30): the details and every required document in one
+// multipart request — no draft. Each file's field name is "doc_<key>" (doc_proposal, doc_photos, doc_other …).
+// Everything is checked BEFORE anything is saved; the activity is created as Pending only once all files are archived.
+app.post('/api/college-activities/submit-new', requireCollegeDean, (req, res) => {
+  uploadDoc.any()(req, res, async (err) => {
+    const files = Array.isArray(req.files) ? req.files : [];
+    const dropAll = () => files.forEach((f) => fs.unlink(f.path, () => {}));
+    if (err instanceof multer.MulterError) {
+      dropAll();
+      return res.status(400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'A file is too large. Maximum size is 10MB per file.' : err.message });
+    }
+    if (err) {
+      dropAll();
+      if (!err.clientSafe) console.error('❌ College activity submit-new upload error:', err);
+      return res.status(400).json({ error: err.clientSafe ? err.message : 'Upload failed. Please try again.' });
+    }
+    const { error, value } = validateCollegeActivityInput(req.body || {});
+    if (error) { dropAll(); return res.status(400).json({ error }); }
+    const required = COLLEGE_ACTIVITY_TYPES[value.activityType];
+    const keyOf = (f) => String(f.fieldname || '').replace(/^doc_/, '');
+    if (files.length > 40) { dropAll(); return res.status(400).json({ error: 'Too many files (40 at most).' }); }
+    if (files.some((f) => { const k = keyOf(f); return k !== 'other' && !required.includes(k); })) {
+      dropAll(); return res.status(400).json({ error: 'A file was attached to a document this activity type does not require.' });
+    }
+    const missing = required.filter((k) => !files.some((f) => keyOf(f) === k)).map((k) => COLLEGE_ACTIVITY_DOCS[k]);
+    if (missing.length) { dropAll(); return res.status(400).json({ error: `Upload the remaining required documents first: ${missing.join(', ')}.` }); }
+    const bad = files.find((f) => !verifyMagicBytes(f));
+    if (bad) { dropAll(); return res.status(400).json({ error: `"${bad.originalname}" is not a valid PDF, JPG, PNG or DOCX file.` }); }
+    let act = null;
+    const documents = [];
+    try {
+      const db = getDb();
+      const user = req.session.user;
+      const me = await db.collection('users').findOne({ email: user.email }, { projection: { unit: 1 } });
+      const now = new Date().toISOString();
+      act = await insertWithNextId(db.collection('collegeactivities'), (id) => ({
+        id, ...value, unit: (me && me.unit) || user.unit || '',
+        status: 'Pending', documents: [], remarks: '', submittedAt: now,
+        history: [{ status: 'Pending', at: now, by: user.name, note: 'Submitted to CIRL' }],
+        createdBy: user.name, createdByEmail: user.email, createdAt: now, updatedAt: now
+      }));
+      for (const f of files) {
+        const key = keyOf(f);
+        const label = key === 'other' ? 'Supporting Document' : COLLEGE_ACTIVITY_DOCS[key];
+        const { documentId, fileLink } = await archiveToDocumentLibrary(f.path, f.originalname, {
+          documentType: label, title: `${label} – ${act.title}`
+        }, { uploadedBy: user.name, uploadedByEmail: user.email, requestId: act.id, requestType: 'college-activity', uploadOnly: true });
+        documents.push({ key, label, documentId, fileLink, originalFilename: f.originalname, uploadedAt: new Date().toISOString(), uploadedBy: user.name });
+      }
+      await db.collection('collegeactivities').updateOne({ id: act.id }, { $set: { documents } });
+      act.documents = documents;
+      await announceCollegeActivitySubmitted(db, user, act, false);
+      res.json({ success: true, activity: collegeActivityView(act) });
+    } catch (e) {
+      dropAll();
+      console.error('❌ College activity submit-new error:', e);
+      // Never leave a half-sent activity behind: remove it and retire the files already archived for it.
+      if (act) {
+        const db = getDb();
+        await db.collection('collegeactivities').deleteOne({ id: act.id }).catch(() => {});
+        const ids = documents.map((d) => d.documentId);
+        if (ids.length) await db.collection('documents').updateMany({ id: { $in: ids } }, { $set: { archived: true } }).catch(() => {});
+      }
+      res.status(500).json({ error: 'Unable to submit the activity right now. Please try again.' });
+    }
+  });
+});
+
+// CIRL review: Approved, or Returned (remarks required) so the Dean can fix it and submit again.
+app.patch('/api/college-activities/:id/review', requireStaffAccess, async (req, res) => {
+  const decision = String((req.body && req.body.decision) || '');
+  const remarks = String((req.body && req.body.remarks) || '').trim().slice(0, 2000);
+  if (!['Approved', 'Returned'].includes(decision)) return res.status(400).json({ error: 'Choose Approve or Return.' });
+  if (decision === 'Returned' && !remarks) return res.status(400).json({ error: 'Tell the college what to fix (remarks are required when returning an activity).' });
+  try {
+    const act = await loadCollegeActivityFor(req, res);
+    if (!act) return;
+    if (act.status !== 'Pending') return res.status(409).json({ error: `This activity is already ${act.status.toLowerCase()}.` });
+    const db = getDb();
+    const now = new Date().toISOString();
+    const patch = { status: decision, remarks, reviewedBy: req.session.user.name, reviewedByEmail: req.session.user.email, reviewedAt: now, updatedAt: now };
+    await db.collection('collegeactivities').updateOne({ id: act.id }, {
+      $set: patch,
+      $push: { history: { status: decision, at: now, by: req.session.user.name, note: remarks } }
+    });
+    await logActivity(db, req.session.user, decision === 'Approved' ? 'APPROVE' : 'RETURN', `College activity ${decision.toLowerCase()}: ${act.title}`, { category: 'College Activity', status: 'success' });
+    await notifyUsers(db, [act.createdByEmail], {
+      module: 'lifecycle', tag: 'College Activity', icon: decision === 'Approved' ? 'ri-checkbox-circle-line' : 'ri-arrow-go-back-line',
+      color: decision === 'Approved' ? 'success' : 'warning',
+      title: decision === 'Approved' ? `Activity approved: ${act.title}` : `Activity returned for revision: ${act.title}`,
+      desc: decision === 'Approved'
+        ? `CIRL approved "${act.title}" and its documents.${remarks ? ' Remarks: ' + remarks : ''}`
+        : `CIRL returned "${act.title}". What to fix: ${remarks}`,
+      link: '/personnel/monitoring?tab=activities&id=' + act.id
+    });
+    const updated = { ...act, ...patch };
+    publishCollegeActivity(updated, 'reviewed');
+    res.json({ success: true, activity: collegeActivityView(updated) });
+  } catch (err) {
+    console.error('❌ College activity review error:', err);
+    res.status(500).json({ error: 'Unable to save the review right now. Please try again.' });
   }
 });
 

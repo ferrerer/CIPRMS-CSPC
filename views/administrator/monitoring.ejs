@@ -179,6 +179,7 @@
 <ul class="nav nav-tabs-custom rounded card-header-tabs border-bottom-0 mb-3" role="tablist">
   <li class="nav-item"><a class="nav-link fw-semibold active" id="mon-tab-partnerships" href="#" onclick="monTab('partnerships');return false;"><i class="ri-handshake-line me-1"></i>Partnerships</a></li>
   <li class="nav-item"><a class="nav-link fw-semibold" id="mon-tab-accreditation" href="#" onclick="monTab('accreditation');return false;"><i class="ri-award-line me-1"></i>Accreditation</a></li>
+  <li class="nav-item"><a class="nav-link fw-semibold" id="mon-tab-activities" href="#" onclick="monTab('activities');return false;"><i class="ri-calendar-check-line me-1"></i>College Activities</a></li>
 </ul>
 
 <div id="mon-pane-partnerships">
@@ -529,6 +530,75 @@
                                 </div>
                             </div><!-- end content-accreditation -->
 </div><!-- end mon-pane-accreditation -->
+
+<div id="mon-pane-activities" style="display:none;">
+    <!-- ── COLLEGE ACTIVITIES TAB (2026-11-30) ── activities College Deans record with their required documents.
+         CIRL approves them or returns them with remarks. Data: /api/college-activities (drafts are not listed). -->
+    <style>
+        .cav-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: .75rem; }
+        .cav-tile { display: flex; align-items: center; gap: .7rem; padding: .85rem 1rem; border: 1px solid var(--vz-border-color, #e9ebec); border-radius: .6rem; background: var(--vz-card-bg, #fff); cursor: pointer; transition: box-shadow .15s; }
+        .cav-tile:hover, .cav-tile.active { box-shadow: 0 0 0 2px var(--vz-primary, #405189) inset; }
+        .cav-ico { width: 40px; height: 40px; border-radius: .55rem; display: inline-flex; align-items: center; justify-content: center; font-size: 1.2rem; flex-shrink: 0; }
+        .cav-num { font-size: 1.35rem; font-weight: 700; line-height: 1.1; }
+        .cav-lbl { font-size: .72rem; text-transform: uppercase; letter-spacing: .03em; color: var(--vz-secondary-color, #878a99); }
+        .cav-table thead th { font-size: .72rem; text-transform: uppercase; letter-spacing: .03em; color: var(--vz-secondary-color, #878a99); background: var(--vz-light, #f3f6f9); border-bottom: 0; }
+        .cav-table td { vertical-align: middle; font-size: .85rem; }
+        .cav-sub { font-size: .75rem; color: var(--vz-secondary-color, #878a99); }
+        .cav-prog { height: 6px; border-radius: 3px; background: var(--vz-light, #eef0f3); overflow: hidden; width: 100px; }
+        .cav-prog > span { display: block; height: 100%; background: var(--vz-success, #0ab39c); }
+        .cav-label { font-size: .6875rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--vz-secondary-color, #878a99); margin-bottom: .2rem; }
+        .cav-section { font-size: .75rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--vz-primary, #405189); border-bottom: 1px solid var(--vz-border-color, #e9ebec); padding-bottom: .35rem; margin: 1rem 0 .7rem; }
+        .cav-slot { border: 1px solid var(--vz-border-color, #e9ebec); border-radius: .5rem; padding: .55rem .8rem; margin-bottom: .5rem; }
+        .cav-slot.done { border-color: rgba(10, 179, 156, .45); background: rgba(10, 179, 156, .04); }
+        .cav-file { display: flex; align-items: center; gap: .5rem; font-size: .8rem; padding: .25rem 0 0 1.7rem; }
+        .cav-file a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    </style>
+    <div class="card">
+        <div class="card-header border-0 d-flex align-items-center flex-wrap gap-2">
+            <div class="flex-grow-1">
+                <h4 class="card-title mb-0"><i class="ri-calendar-check-line text-primary me-1"></i>College Activities</h4>
+                <p class="fs-12 text-muted mb-0 mt-1">Activities the colleges recorded with their required documents. Review each one: approve it, or return it with what to fix.</p>
+            </div>
+            <button type="button" class="btn btn-sm btn-soft-success" onclick="cavExport()"><i class="ri-file-excel-2-line me-1"></i>Export (Excel)</button>
+        </div>
+        <div class="card-body pt-0">
+            <div id="cav-loading" class="text-muted fs-13 py-3"><span class="spinner-border spinner-border-sm me-2"></span>Loading college activities…</div>
+            <div id="cav-error" class="alert alert-danger d-none"></div>
+            <div id="cav-body" class="d-none">
+                <div class="cav-tiles mb-3" id="cav-tiles"></div>
+                <div class="d-flex flex-wrap gap-2 align-items-end mb-3">
+                    <div class="search-box" style="width:260px;max-width:100%"><input type="text" class="form-control" id="cav-search" oninput="cavRender()"><i class="ri-search-line search-icon"></i></div>
+                    <select class="form-select" id="cav-f-unit" style="width:auto" onchange="cavRender()"><option value="">All colleges</option></select>
+                    <select class="form-select" id="cav-f-type" style="width:auto" onchange="cavRender()"><option value="">All types</option></select>
+                    <select class="form-select" id="cav-f-status" style="width:auto" onchange="cavRender()"><option value="">All statuses</option><option>Pending</option><option>Returned</option><option>Approved</option></select>
+                    <button type="button" class="btn btn-soft-primary" onclick="cavClearFilters()"><i class="ri-refresh-line me-1"></i>Clear Filters</button>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-sm cav-table mb-0">
+                        <thead><tr><th>Activity</th><th>College</th><th>Date</th><th>Required documents</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
+                        <tbody id="cav-table-body"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div><!-- end mon-pane-activities -->
+
+<div class="modal fade" id="cav-modal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div><h5 class="modal-title mb-0" id="cav-title">Activity</h5><div class="fs-12 text-muted" id="cav-subtitle"></div></div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body" id="cav-modal-body"></div>
+            <div class="modal-footer" id="cav-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 
 <div class="modal fade" id="ac-modal" tabindex="-1" aria-hidden="true">
                                 <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
@@ -1296,7 +1366,10 @@
             document.getElementById('mon-tab-accreditation').classList.toggle('active', t === 'accreditation');
             document.getElementById('mon-pane-partnerships').style.display = t === 'partnerships' ? '' : 'none';
             document.getElementById('mon-pane-accreditation').style.display = t === 'accreditation' ? '' : 'none';
+            document.getElementById('mon-tab-activities').classList.toggle('active', t === 'activities');
+            document.getElementById('mon-pane-activities').style.display = t === 'activities' ? '' : 'none';
             if (t === 'accreditation') acLoad();
+            if (t === 'activities') cavLoad();
         }
         window.monTab = monTab;
         // ── ACCREDITATION MONITORING (2026-11-30) ────────────────────────────────
@@ -1426,6 +1499,165 @@
         window.acLoad = acLoad; window.acRender = acRender; window.acTile = acTile; window.acClearFilters = acClearFilters;
         window.acOpenForm = acOpenForm; window.acSave = acSave; window.acDelete = acDelete; window.acExportCsv = acExportCsv;
         if (new URLSearchParams(window.location.search).get('tab') === 'accreditation') monTab('accreditation');
+    </script>
+    <script>
+        // ── COLLEGE ACTIVITIES review (2026-11-30) ───────────────────────────────
+        var CAV = { rows: null, tile: '', current: null };
+        var CAV_PILL = { 'Pending': 'bg-warning-subtle text-warning', 'Returned': 'bg-danger-subtle text-danger', 'Approved': 'bg-success-subtle text-success' };
+        var CAV_LABEL = { 'Pending': 'Pending', 'Returned': 'Returned for revision', 'Approved': 'Approved' };
+        function cavEsc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+        function cavFmt(d) { if (!d) return ''; var x = new Date(String(d).slice(0, 10) + 'T00:00:00'); return isNaN(x) ? cavEsc(d) : x.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); }
+        function cavDates(a) { return cavFmt(a.startDate) + (a.endDate && a.endDate !== a.startDate ? ' – ' + cavFmt(a.endDate) : ''); }
+        function cavPill(s) { return '<span class="badge table-pill ' + (CAV_PILL[s] || 'bg-light text-muted') + '">' + cavEsc(CAV_LABEL[s] || s) + '</span>'; }
+
+        function cavLoad(force) {
+            if (CAV.rows && !force) { cavRender(); return Promise.resolve(true); }
+            return CIPRMS.api('/api/college-activities', { quiet: true }).then(function (res) {
+                document.getElementById('cav-loading').classList.add('d-none');
+                if (!res.ok) {
+                    var box = document.getElementById('cav-error'); box.textContent = res.error || 'Could not load college activities.'; box.classList.remove('d-none');
+                    return false;
+                }
+                CAV.rows = res.data || [];
+                document.getElementById('cav-error').classList.add('d-none');
+                document.getElementById('cav-body').classList.remove('d-none');
+                var opts = function (key) {
+                    return Array.from(new Set(CAV.rows.map(function (r) { return r[key]; }).filter(Boolean))).sort()
+                        .map(function (v) { return '<option>' + cavEsc(v) + '</option>'; }).join('');
+                };
+                var u = document.getElementById('cav-f-unit'), t = document.getElementById('cav-f-type'), uv = u.value, tv = t.value;
+                u.innerHTML = '<option value="">All colleges</option>' + opts('unit'); u.value = uv;
+                t.innerHTML = '<option value="">All types</option>' + opts('activityType'); t.value = tv;
+                cavRender();
+                if (CAV.current) { var n = CAV.rows.find(function (r) { return r.id === CAV.current.id; }); if (n) { CAV.current = n; cavPaint(); } }
+                cavOpenFromQuery();
+                return true;
+            });
+        }
+
+        function cavRender() {
+            var rows = CAV.rows || [];
+            var count = function (s) { return rows.filter(function (r) { return r.status === s; }).length; };
+            function tile(key, icon, cls, num, lbl) {
+                return '<div class="cav-tile' + (CAV.tile === key ? ' active' : '') + '" onclick="cavTile(\'' + key + '\')"><span class="cav-ico ' + cls + '"><i class="' + icon + '"></i></span><div><div class="cav-num">' + num + '</div><div class="cav-lbl">' + lbl + '</div></div></div>';
+            }
+            document.getElementById('cav-tiles').innerHTML =
+                tile('', 'ri-calendar-check-line', 'bg-primary-subtle text-primary', rows.length, 'All activities') +
+                tile('Pending', 'ri-time-line', 'bg-warning-subtle text-warning', count('Pending'), 'Waiting for review') +
+                tile('Returned', 'ri-arrow-go-back-line', 'bg-danger-subtle text-danger', count('Returned'), 'Returned') +
+                tile('Approved', 'ri-checkbox-circle-line', 'bg-success-subtle text-success', count('Approved'), 'Approved');
+            var q = document.getElementById('cav-search').value.trim().toLowerCase();
+            var fu = document.getElementById('cav-f-unit').value, ft = document.getElementById('cav-f-type').value;
+            var fs = document.getElementById('cav-f-status').value || CAV.tile;
+            var list = rows.filter(function (r) {
+                if (fu && r.unit !== fu) return false;
+                if (ft && r.activityType !== ft) return false;
+                if (fs && r.status !== fs) return false;
+                if (q && [r.title, r.activityType, r.unit, r.createdBy, r.partnerInstitution, r.country].join(' ').toLowerCase().indexOf(q) === -1) return false;
+                return true;
+            });
+            // Waiting for review first, then the newest.
+            list.sort(function (a, b) { return (a.status === 'Pending' ? 0 : 1) - (b.status === 'Pending' ? 0 : 1) || String(b.submittedAt || '').localeCompare(String(a.submittedAt || '')); });
+            var body = document.getElementById('cav-table-body');
+            if (!list.length) {
+                body.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-4">' + (rows.length ? 'No activities match the filters.' : 'No college has submitted an activity yet.') + '</td></tr>';
+                return;
+            }
+            body.innerHTML = list.map(function (a) {
+                var pct = a.requiredCount ? Math.round(a.completedCount / a.requiredCount * 100) : 0;
+                return '<tr>' +
+                    '<td style="min-width:220px"><div class="fw-semibold">' + cavEsc(a.title) + '</div><div class="cav-sub">' + cavEsc(a.activityType) + (a.partnerInstitution ? ' · ' + cavEsc(a.partnerInstitution) : '') + '</div></td>' +
+                    '<td>' + (a.unit ? cavEsc(a.unit) : '<span class="text-muted">—</span>') + '<div class="cav-sub">' + cavEsc(a.createdBy) + '</div></td>' +
+                    '<td class="text-nowrap">' + cavDates(a) + '</td>' +
+                    '<td><div class="d-flex align-items-center gap-2"><div class="cav-prog"><span style="width:' + pct + '%"></span></div><span class="fs-12 ' + (a.complete ? 'text-success fw-semibold' : 'text-muted') + '">' + a.completedCount + ' of ' + a.requiredCount + '</span></div></td>' +
+                    '<td>' + cavPill(a.status) + '</td>' +
+                    '<td class="text-end"><button type="button" class="btn btn-sm ' + (a.status === 'Pending' ? 'btn-primary' : 'btn-soft-primary') + '" onclick="cavOpen(' + a.id + ')">' +
+                    (a.status === 'Pending' ? '<i class="ri-search-eye-line me-1"></i>Review' : '<i class="ri-eye-line me-1"></i>View') + '</button></td></tr>';
+            }).join('');
+        }
+        function cavTile(k) { CAV.tile = k; document.getElementById('cav-f-status').value = ''; cavRender(); }
+        function cavClearFilters() { CAV.tile = ''; ['cav-search', 'cav-f-unit', 'cav-f-type', 'cav-f-status'].forEach(function (id) { document.getElementById(id).value = ''; }); cavRender(); }
+
+        function cavOpen(id) {
+            CAV.current = (CAV.rows || []).find(function (r) { return r.id === id; }) || null;
+            if (!CAV.current) return;
+            cavPaint();
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('cav-modal')).show();
+        }
+        function cavPaint() {
+            var a = CAV.current;
+            document.getElementById('cav-title').textContent = a.title;
+            document.getElementById('cav-subtitle').innerHTML = cavPill(a.status) + ' <span class="ms-1">' + cavEsc(a.unit || '') + (a.unit ? ' · ' : '') + 'sent by ' + cavEsc(a.createdBy) + (a.submittedAt ? ', ' + cavFmt(a.submittedAt) : '') + '</span>';
+            function field(label, value, col) { return '<div class="' + (col || 'col-sm-6') + '"><div class="cav-label">' + label + '</div><div class="fw-medium">' + (value ? value : '<span class="text-muted fw-normal">—</span>') + '</div></div>'; }
+            function fileRow(f) { return '<div class="cav-file"><i class="ri-file-text-line text-muted"></i><a href="' + cavEsc(f.fileLink) + '" target="_blank" rel="noopener" title="' + cavEsc(f.originalFilename) + '">' + cavEsc(f.originalFilename) + '</a><span class="text-muted ms-auto text-nowrap">' + cavFmt(f.uploadedAt) + '</span></div>'; }
+            var slots = (a.checklist || []).map(function (s) {
+                var has = s.files.length > 0;
+                return '<div class="cav-slot' + (has ? ' done' : '') + '"><div class="d-flex align-items-center gap-2"><i class="fs-16 ' + (has ? 'ri-checkbox-circle-fill text-success' : 'ri-close-circle-line text-danger') + '"></i><span class="fw-medium fs-13">' + cavEsc(s.label) + '</span>' +
+                    (has ? '' : '<span class="ms-auto fs-12 text-danger">Missing</span>') + '</div>' + s.files.map(fileRow).join('') + '</div>';
+            }).join('');
+            if ((a.otherFiles || []).length) slots += '<div class="cav-slot"><div class="d-flex align-items-center gap-2"><i class="fs-16 ri-attachment-2 text-muted"></i><span class="fw-medium fs-13">Other supporting documents</span></div>' + a.otherFiles.map(fileRow).join('') + '</div>';
+            var hist = (a.history || []).slice().reverse().map(function (h) {
+                return '<li class="mb-1">' + cavPill(h.status === 'Draft' ? 'Draft' : h.status) + ' <span class="text-muted">' + cavFmt(h.at) + ' · ' + cavEsc(h.by) + '</span>' + (h.note ? '<div class="ms-1 mt-1">' + cavEsc(h.note) + '</div>' : '') + '</li>';
+            }).join('');
+            var html = '<div class="row g-3">' +
+                field('Type of activity', cavEsc(a.activityType)) + field('Date', cavDates(a)) +
+                field('Mode', cavEsc(a.mode)) + field('Venue / platform', cavEsc(a.venue)) +
+                field('Partner institution', cavEsc(a.partnerInstitution)) + field('Country', cavEsc(a.country)) +
+                field('Participants', a.participants != null ? String(a.participants) : '') + field('College', cavEsc(a.unit)) +
+                (a.description ? '<div class="col-12"><div class="cav-label">Description / objectives</div><div style="white-space:pre-wrap">' + cavEsc(a.description) + '</div></div>' : '') +
+                '</div>' +
+                '<div class="cav-section d-flex justify-content-between"><span>Required documents</span><span class="fw-normal text-muted" style="text-transform:none;letter-spacing:0">' + a.completedCount + ' of ' + a.requiredCount + ' uploaded</span></div>' + slots +
+                (a.remarks && a.status !== 'Pending' ? '<div class="cav-section">Remarks</div><div class="alert ' + (a.status === 'Returned' ? 'alert-warning' : 'alert-success') + ' mb-0" style="white-space:pre-wrap">' + cavEsc(a.remarks) + '<div class="fs-12 mt-1 opacity-75">— ' + cavEsc(a.reviewedBy || '') + (a.reviewedAt ? ', ' + cavFmt(a.reviewedAt) : '') + '</div></div>' : '') +
+                (a.status === 'Pending' ? '<div class="cav-section">Your review</div><label class="form-label fs-13" for="cav-remarks">Remarks <span class="text-muted fw-normal">(required when returning)</span></label><textarea class="form-control" id="cav-remarks" rows="3" maxlength="2000"></textarea>' : '') +
+                (hist ? '<div class="cav-section">History</div><ul class="list-unstyled fs-12 mb-0">' + hist + '</ul>' : '');
+            document.getElementById('cav-modal-body').innerHTML = html;
+            document.getElementById('cav-footer').innerHTML = '<button type="button" class="btn btn-light" data-bs-dismiss="modal">Close</button>' +
+                (a.status === 'Pending'
+                    ? '<button type="button" class="btn btn-soft-danger" onclick="cavReview(\'Returned\', this)"><i class="ri-arrow-go-back-line me-1"></i>Return for revision</button>' +
+                      '<button type="button" class="btn btn-success" onclick="cavReview(\'Approved\', this)"><i class="ri-checkbox-circle-line me-1"></i>Approve</button>'
+                    : '');
+        }
+        function cavReview(decision, btn) {
+            var a = CAV.current; if (!a) return;
+            var remarks = (document.getElementById('cav-remarks') || {}).value || '';
+            if (decision === 'Returned' && !remarks.trim()) {
+                CIPRMS.toast('Write in Remarks what the college needs to fix.', 'error');
+                document.getElementById('cav-remarks').focus();
+                return;
+            }
+            CIPRMS.busy(btn, function () {
+                return CIPRMS.api('/api/college-activities/' + a.id + '/review', { method: 'PATCH', json: { decision: decision, remarks: remarks } }).then(function (res) {
+                    if (!res.ok) return;
+                    var act = res.data.activity, i = CAV.rows.findIndex(function (r) { return r.id === act.id; });
+                    if (i !== -1) CAV.rows[i] = act;
+                    CAV.current = act; cavRender(); cavPaint();
+                    CIPRMS.toast(decision === 'Approved' ? 'Activity approved. The college was notified.' : 'Activity returned. The college was notified.', 'success');
+                });
+            }, 'Saving…');
+        }
+        function cavExport() {
+            var rows = CAV.rows || [];
+            var lines = [['Activity', 'Type', 'College', 'Submitted by', 'Start date', 'End date', 'Mode', 'Venue', 'Partner institution', 'Country', 'Participants', 'Required documents uploaded', 'Status', 'Date sent', 'Reviewed by', 'Remarks']];
+            rows.forEach(function (r) { lines.push([r.title, r.activityType, r.unit, r.createdBy, r.startDate, r.endDate, r.mode, r.venue, r.partnerInstitution, r.country, r.participants, r.completedCount + ' of ' + r.requiredCount, CAV_LABEL[r.status] || r.status, (r.submittedAt || '').slice(0, 10), r.reviewedBy, r.remarks]); });
+            var csv = '﻿' + lines.map(function (l) { return l.map(function (v) { v = String(v == null ? '' : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(','); }).join('\r\n');
+            var el = document.createElement('a');
+            el.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+            el.download = 'College Activities.csv';
+            document.body.appendChild(el); el.click(); el.remove();
+        }
+        var CAV_QS = new URLSearchParams(window.location.search);
+        function cavOpenFromQuery() {
+            var id = parseInt(CAV_QS.get('id'), 10);
+            if (CAV_QS.get('tab') !== 'activities' || !id) return;
+            CAV_QS.delete('id');
+            cavOpen(id);
+        }
+        window.cavLoad = cavLoad; window.cavRender = cavRender; window.cavTile = cavTile; window.cavClearFilters = cavClearFilters;
+        window.cavOpen = cavOpen; window.cavReview = cavReview; window.cavExport = cavExport;
+        if (CAV_QS.get('tab') === 'activities') monTab('activities');
+        if (window.CIPRMS && CIPRMS.live) {
+            CIPRMS.live(['collegeActivity.updated'], function () { return CAV.rows ? cavLoad(true) : true; }, { debounce: 250 });
+        }
     </script>
 </body>
 </html>

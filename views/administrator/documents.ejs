@@ -305,7 +305,10 @@
                                         </div>
                                     </div>
                                     <% if (typeof user !== 'undefined' && user && (user.role === 'Administrator' || user.role === 'Staff')) { %>
-                                    <div class="col-md-auto">
+                                    <!-- Generate Report (2026-11-30): follows the folder, Nature, Type, search and duplicate filters. -->
+                                    <!-- Generate Report right beside Upload & Extract, as one group — same as Monitoring. -->
+                                    <div class="col-md-auto d-flex align-items-center gap-2">
+                                        <button type="button" class="btn btn-soft-primary" onclick="docReport()" title="Preview a report with these same filters, right here"><i class="ri-file-chart-2-line me-1"></i>Generate Report</button>
                                         <button type="button" class="btn btn-success" data-bs-toggle="modal" data-bs-target="#uploadModal">
                                             <i class="ri-upload-cloud-2-line align-bottom me-1"></i> Upload & Extract
                                         </button>
@@ -681,6 +684,15 @@
     let currentSearch = '';
     let acknowledgedOnly = false; // 2026-11 duplicate-warning follow-up — "Acknowledged duplicates only" toggle
     let currentFolder = 'all'; // 'all' | 'unfiled' | 'archived' | <folder id>
+    // Generate Report (2026-11-30) — the same filters loadPage() sends, so the report lists what the page shows.
+    function docReport() {
+        // Preview first, then Export PDF / Excel — like Monitoring's Generate Report.
+        CIPRMS.moduleReport.open('documents', {
+            folder: currentFolder, type: currentType, tag: currentTag, search: currentSearch,
+            acknowledgedOnly: acknowledgedOnly ? 'true' : ''
+        });
+    }
+    window.docReport = docReport;
     let currentView = localStorage.getItem('docLibraryView') === 'list' ? 'list' : 'grid';
     // Pagination (2026-11 panel recommendation) — server-side; the grid/list only ever render the current
     // page's `records`, never the full allDocs array.
@@ -1994,5 +2006,6 @@
 
 <%- include('../partials/document_viewer') %>
 
+<% if (typeof user !== 'undefined' && user && ['Administrator', 'Staff'].includes(user.role)) { %><%- include('../partials/module_report_modal') %><% } %>
 </body>
 </html>

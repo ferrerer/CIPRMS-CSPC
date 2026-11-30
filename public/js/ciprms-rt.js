@@ -106,6 +106,35 @@
       });
   };
 
+  /* ───────────── report download (2026-11-30) ───────────── */
+  /**
+   * Downloads a module report (GET /api/reports/module/<kind>/<format>?<params>) as a file. A server error comes back
+   * as JSON and is shown as a toast instead of a blank tab. `btn` (optional) shows a spinner while it runs.
+   */
+  CIPRMS.downloadReport = function (kind, format, params, btn) {
+    var q = new URLSearchParams();
+    Object.keys(params || {}).forEach(function (k) { var v = params[k]; if (v != null && v !== '' && v !== 'All') q.set(k, v); });
+    var url = '/api/reports/module/' + encodeURIComponent(kind) + '/' + encodeURIComponent(format) + (q.toString() ? '?' + q.toString() : '');
+    var run = function () {
+      return fetch(url, { headers: { 'X-Requested-With': 'ciprms' }, credentials: 'same-origin' }).then(function (res) {
+        if (!res.ok) {
+          return res.json().catch(function () { return {}; }).then(function (b) { throw new Error(b.error || 'Could not generate the report.'); });
+        }
+        var cd = res.headers.get('content-disposition') || '';
+        var m = /filename="?([^";]+)"?/i.exec(cd);
+        var name = m ? m[1] : ('Report.' + (format === 'pdf' ? 'pdf' : 'xlsx'));
+        return res.blob().then(function (blob) {
+          var a = document.createElement('a');
+          a.href = URL.createObjectURL(blob); a.download = name;
+          document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
+          CIPRMS.toast('Report downloaded: ' + name, 'success');
+        });
+      }).catch(function (e) { CIPRMS.toast(e.message || 'Could not generate the report.', 'error'); });
+    };
+    return btn ? CIPRMS.busy(btn, run, 'Generating…') : run();
+  };
+
   /* ───────────── busy / double-click guard ───────────── */
   var inflight = new WeakSet();
   /**

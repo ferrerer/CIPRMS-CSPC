@@ -1,0 +1,48 @@
+<!-- Generate Report preview (2026-11-30) — Document Library and each Requests tab. Same look and flow as
+     Monitoring's Generate Report (#monReportPreviewModal): preview right here with the filters in use, then
+     Export PDF / Export Excel. Data: GET /api/reports/module/<kind>/preview; script: /js/ciprms-module-report.js. -->
+<div class="modal fade zoomIn" id="moduleReportModal" tabindex="-1" aria-hidden="true" data-bs-backdrop="static">
+  <div class="modal-dialog modal-xl modal-dialog-scrollable modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <div class="flex-grow-1">
+          <h5 class="modal-title mb-1" id="mrp-title">Report Preview</h5>
+          <p class="text-muted fs-12 mb-0" id="mrp-meta"></p>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div id="mrp-loading" class="text-center py-5">
+          <div class="spinner-border text-primary" role="status"><span class="visually-hidden">Loading…</span></div>
+          <p class="text-muted mt-3 mb-0">Generating report…</p>
+        </div>
+        <div id="mrp-error" class="alert alert-danger" style="display:none;">
+          <div class="d-flex align-items-center gap-2">
+            <i class="ri-error-warning-line fs-4"></i>
+            <div class="flex-grow-1" id="mrp-error-text">Something went wrong.</div>
+            <button type="button" class="btn btn-sm btn-outline-danger" onclick="CIPRMS.moduleReport.retry()">Retry</button>
+          </div>
+        </div>
+        <div id="mrp-body" style="display:none;">
+          <div class="mb-3 d-flex align-items-center flex-wrap gap-1" id="mrp-filters"></div>
+          <div class="row g-3 mb-4" id="mrp-cards"></div>
+          <div class="table-responsive">
+            <div class="d-flex align-items-center mb-2">
+              <h6 class="fw-semibold mb-0 text-dark flex-grow-1"><i class="ri-list-check-2 me-1 text-primary"></i>Included Records (<span id="mrp-count">0</span>)</h6>
+            </div>
+            <table class="table table-sm table-bordered align-middle mb-0 fs-13">
+              <thead class="bg-light"><tr id="mrp-thead"></tr></thead>
+              <tbody id="mrp-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer flex-wrap gap-2">
+        <button type="button" class="btn btn-danger" id="mrp-pdf" onclick="CIPRMS.moduleReport.export('pdf', this)"><i class="ri-file-pdf-line me-1"></i>Export PDF</button>
+        <button type="button" class="btn btn-success" id="mrp-excel" onclick="CIPRMS.moduleReport.export('excel', this)"><i class="ri-table-line me-1"></i>Export Excel</button>
+        <button type="button" class="btn btn-light" data-bs-dismiss="modal">Close</button>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="/js/ciprms-module-report.js?v=4"></script>
