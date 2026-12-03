@@ -106,6 +106,55 @@
       });
   };
 
+  /* ───────────── in-page confirmation (2026-12-02) ───────────── */
+  /**
+   * CIPRMS.confirm({ title, message, okLabel, okClass, icon }) → Promise<boolean>. A styled in-page window instead of the
+   * browser's confirm() pop-up. Opens above any window already open. true = confirmed; false = Cancel / ✕ / Esc / outside.
+   */
+  CIPRMS.confirm = function (o) {
+    o = o || {};
+    return new Promise(function (resolve) {
+      if (!window.bootstrap || !bootstrap.Modal) { resolve(window.confirm(o.message || o.title || 'Are you sure?')); return; }
+      var el = document.getElementById('ciprms-confirm-modal');
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'modal fade'; el.id = 'ciprms-confirm-modal'; el.tabIndex = -1; el.style.zIndex = '1075';
+        el.setAttribute('aria-hidden', 'true'); el.setAttribute('aria-labelledby', 'ciprms-confirm-title');
+        el.innerHTML =
+          '<div class="modal-dialog modal-dialog-centered"><div class="modal-content border-0 shadow">' +
+          '<div class="modal-body p-4 text-center">' +
+            '<div class="mb-3"><span id="ciprms-confirm-icon" class="d-inline-flex align-items-center justify-content-center rounded-circle" style="width:56px;height:56px;font-size:1.6rem;"></span></div>' +
+            '<h5 class="mb-2" id="ciprms-confirm-title"></h5>' +
+            '<p class="text-muted fs-14 mb-0" id="ciprms-confirm-message" style="white-space:pre-line"></p>' +
+          '</div>' +
+          '<div class="modal-footer justify-content-center border-0 pt-0 pb-4 gap-2">' +
+            '<button type="button" class="btn btn-light px-4" data-bs-dismiss="modal">Cancel</button>' +
+            '<button type="button" class="btn px-4" id="ciprms-confirm-ok"></button>' +
+          '</div></div></div>';
+        document.body.appendChild(el);
+        el.addEventListener('shown.bs.modal', function () {
+          var b = document.querySelectorAll('.modal-backdrop'); if (b.length) b[b.length - 1].style.zIndex = '1070';
+          var ok = document.getElementById('ciprms-confirm-ok'); if (ok) ok.focus();
+        });
+        el.addEventListener('hidden.bs.modal', function () {
+          if (document.querySelector('.modal.show')) document.body.classList.add('modal-open');   // keep a window underneath scroll-locked
+          if (el._resolve) { var r = el._resolve; el._resolve = null; r(!!el._answer); }
+        });
+        document.getElementById('ciprms-confirm-ok').addEventListener('click', function () { el._answer = true; bootstrap.Modal.getOrCreateInstance(el).hide(); });
+      }
+      var tone = o.tone || 'warning';
+      document.getElementById('ciprms-confirm-icon').className = 'd-inline-flex align-items-center justify-content-center rounded-circle bg-' + tone + '-subtle text-' + tone;
+      document.getElementById('ciprms-confirm-icon').innerHTML = '<i class="' + (o.icon || 'ri-question-line') + '"></i>';
+      document.getElementById('ciprms-confirm-title').textContent = o.title || 'Are you sure?';
+      document.getElementById('ciprms-confirm-message').textContent = o.message || '';
+      var okBtn = document.getElementById('ciprms-confirm-ok');
+      okBtn.textContent = o.okLabel || 'Confirm';
+      okBtn.className = 'btn px-4 ' + (o.okClass || 'btn-' + tone);
+      el._answer = false; el._resolve = resolve;
+      bootstrap.Modal.getOrCreateInstance(el).show();
+    });
+  };
+
   /* ───────────── report download (2026-11-30) ───────────── */
   /**
    * Downloads a module report (GET /api/reports/module/<kind>/<format>?<params>) as a file. A server error comes back

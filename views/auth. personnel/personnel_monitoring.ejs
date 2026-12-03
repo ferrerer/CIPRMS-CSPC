@@ -52,6 +52,19 @@
                             .drd-step.current .dot { border-color: var(--vz-primary, #405189); color: var(--vz-primary, #405189); box-shadow: 0 0 0 4px rgba(64, 81, 137, .12); }
                             @media (max-width: 575.98px) { .drd-step { font-size: .65rem; } .drd-step .dot { width: 24px; height: 24px; font-size: 13px; } .drd-step::before { top: 11px; } }
                         </style>
+<script src="/velzon/assets/js/shared/country-options.js"></script>
+<style>
+    /* Country picker on Add Activity (2026-12-02) — every country, same searchable list as Submission of Approved MOA/MOU. */
+    .ca-country-wrap { position: relative; }
+    .ca-country-dropdown { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 1060; background: #fff; border: 1px solid #dfe3ea;
+        border-radius: 8px; box-shadow: 0 10px 28px rgba(20,25,45,.14); max-height: 220px; overflow-y: auto; padding: 6px; display: none; }
+    .ca-country-option { padding: 8px 10px; border-radius: 6px; font-size: .85rem; color: #313a46; cursor: pointer; }
+    .ca-country-option:hover, .ca-country-option.is-active { background: #f0f2fb; color: #405189; }
+    .ca-country-empty { padding: 10px; font-size: .8rem; color: #878a99; text-align: center; }
+    [data-bs-theme="dark"] .ca-country-dropdown { background: #2a2f3c; border-color: #3a4053; box-shadow: 0 10px 28px rgba(0,0,0,.4); }
+    [data-bs-theme="dark"] .ca-country-option { color: #d3d5db; }
+    [data-bs-theme="dark"] .ca-country-option:hover { background: #363c4c; color: #a9bcf5; }
+</style>
 </head>
 <body>
 
@@ -276,7 +289,7 @@
                         <div id="ca-body" class="d-none">
                             <div class="ca-tiles mb-3" id="ca-tiles"></div>
                             <div class="d-flex flex-wrap gap-2 align-items-end mb-3">
-                                <div class="search-box" style="width:260px;max-width:100%"><input type="text" class="form-control" id="ca-search" oninput="caRender()"><i class="ri-search-line search-icon"></i></div>
+                                <div class="search-box" style="width:320px;max-width:100%;order:99;margin-left:auto"><input type="text" class="form-control" id="ca-search" oninput="caRender()"><i class="ri-search-line search-icon"></i></div>
                                 <select class="form-select" id="ca-f-type" style="width:auto" onchange="caRender()"><option value="">All types</option></select>
                                 <select class="form-select" id="ca-f-status" style="width:auto" onchange="caRender()"><option value="">All statuses</option><option>Draft</option><option>Pending</option><option>Returned</option><option>Approved</option></select>
                                 <button type="button" class="btn btn-soft-primary" onclick="caClearFilters()"><i class="ri-refresh-line me-1"></i>Clear Filters</button>
@@ -318,9 +331,8 @@
                                     <div class="col-md-6"><label class="form-label" for="ca-start">Start date <span class="text-danger">*</span></label><input type="date" class="form-control" id="ca-start"></div>
                                     <div class="col-md-6"><label class="form-label" for="ca-end">End date</label><input type="date" class="form-control" id="ca-end"></div>
                                     <div class="col-md-7"><label class="form-label" for="ca-partner">Partner institution</label><input type="text" class="form-control" id="ca-partner" maxlength="300"></div>
-                                    <div class="col-md-5"><label class="form-label" for="ca-country">Country</label><input type="text" class="form-control" id="ca-country" maxlength="100"></div>
-                                    <div class="col-md-8"><label class="form-label" for="ca-venue">Venue / platform</label><input type="text" class="form-control" id="ca-venue" maxlength="300"></div>
-                                    <div class="col-md-4"><label class="form-label" for="ca-participants">Participants</label><input type="number" min="0" class="form-control" id="ca-participants"></div>
+                                    <div class="col-md-5"><label class="form-label" for="ca-country">Country</label><div class="ca-country-wrap"><input type="text" class="form-control" id="ca-country" maxlength="100" autocomplete="off" role="combobox" aria-expanded="false" aria-haspopup="listbox"><div class="ca-country-dropdown" id="ca-country-dropdown" role="listbox"></div></div></div>
+                                    <div class="col-12"><label class="form-label" for="ca-venue">Venue / platform</label><input type="text" class="form-control" id="ca-venue" maxlength="300"></div>
                                     <div class="col-12"><label class="form-label" for="ca-desc">Description / objectives</label><textarea class="form-control" id="ca-desc" rows="3" maxlength="4000"></textarea></div>
                                 </div>
                             </div>
@@ -1410,17 +1422,77 @@
         var v = function (id, x) { document.getElementById(id).value = x == null ? '' : x; };
         v('ca-title', a && a.title); v('ca-type', a && a.activityType); v('ca-mode', (a && a.mode) || 'Face-to-face');
         v('ca-start', a && a.startDate); v('ca-end', a && a.endDate); v('ca-partner', a && a.partnerInstitution);
-        v('ca-country', a && a.country); v('ca-venue', a && a.venue); v('ca-participants', a && a.participants);
+        v('ca-country', a && a.country); v('ca-venue', a && a.venue);
         v('ca-desc', a && a.description);
         var lock = !caEditable(a);
         document.querySelectorAll('#ca-form input, #ca-form select, #ca-form textarea').forEach(function (el) { el.disabled = lock; });
         // The type decides the required documents — it can only be changed before any file is uploaded.
         if (a && (a.documents || []).length) document.getElementById('ca-type').disabled = true;
     }
+    // ── Country picker (2026-12-02): pick from every country (COUNTRY_OPTIONS, shared with Submission of Approved
+    // MOA/MOU). Typing filters the list; anything that isn't a listed country is flagged and blocks Save / Submit.
+    function caCountryMatch(raw) {
+        var q = String(raw || '').trim().toLowerCase();
+        if (!q || typeof COUNTRY_OPTIONS === 'undefined') return null;
+        return COUNTRY_OPTIONS.find(function (c) { return c.toLowerCase() === q; }) || null;
+    }
+    function caCountryOk() {
+        var el = document.getElementById('ca-country');
+        if (!el || el.disabled || !el.value.trim()) { if (el) el.classList.remove('is-invalid'); return true; }
+        var m = caCountryMatch(el.value);
+        if (m) { el.value = m; el.classList.remove('is-invalid'); return true; }
+        el.classList.add('is-invalid'); el.focus();
+        CIPRMS.toast('Choose the country from the list.', 'error');
+        return false;
+    }
+    (function initCaCountry() {
+        var input = document.getElementById('ca-country'), dropdown = document.getElementById('ca-country-dropdown');
+        if (!input || !dropdown || typeof COUNTRY_OPTIONS === 'undefined') return;
+        var blurTimer = null;
+        function close() { dropdown.style.display = 'none'; dropdown.innerHTML = ''; input.setAttribute('aria-expanded', 'false'); }
+        function pick(v) { input.value = v; input.classList.remove('is-invalid'); close(); }
+        function open() {
+            if (input.disabled) return;
+            if (blurTimer) { clearTimeout(blurTimer); blurTimer = null; }
+            var q = input.value.trim().toLowerCase();
+            var list = (q && !caCountryMatch(q)) ? COUNTRY_OPTIONS.filter(function (c) { return c.toLowerCase().indexOf(q) !== -1; }) : COUNTRY_OPTIONS;
+            dropdown.innerHTML = list.length
+                ? list.map(function (c) { return '<div class="ca-country-option" role="option" data-val="' + caEsc(c) + '">' + caEsc(c) + '</div>'; }).join('')
+                : '<div class="ca-country-empty">No matching country.</div>';
+            dropdown.style.display = 'block';
+            input.setAttribute('aria-expanded', 'true');
+            dropdown.querySelectorAll('.ca-country-option').forEach(function (o) {
+                o.addEventListener('mousedown', function (e) { e.preventDefault(); pick(o.getAttribute('data-val')); });
+            });
+        }
+        input.addEventListener('focus', open);
+        input.addEventListener('click', open);
+        input.addEventListener('input', open);
+        input.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                var q = input.value.trim().toUpperCase();
+                var m = COUNTRY_OPTIONS.find(function (c) { return c.toUpperCase() === q; }) || COUNTRY_OPTIONS.find(function (c) { return c.toUpperCase().indexOf(q) === 0; });
+                if (m) pick(m);
+            } else if (e.key === 'Escape' && dropdown.style.display === 'block') {
+                e.stopPropagation(); close();
+            }
+        });
+        input.addEventListener('blur', function () {
+            blurTimer = setTimeout(function () {
+                close();
+                var m = caCountryMatch(input.value);
+                if (m) input.value = m;
+                input.classList.toggle('is-invalid', !!input.value.trim() && !m);
+            }, 120);
+        });
+        document.addEventListener('click', function (e) { if (e.target !== input && !dropdown.contains(e.target)) close(); });
+    })();
+
     function caFormValues() {
         var g = function (id) { return document.getElementById(id).value; };
         return { title: g('ca-title'), activityType: g('ca-type'), mode: g('ca-mode'), startDate: g('ca-start'), endDate: g('ca-end'),
-            partnerInstitution: g('ca-partner'), country: g('ca-country'), venue: g('ca-venue'), participants: g('ca-participants'), description: g('ca-desc') };
+            partnerInstitution: g('ca-partner'), country: g('ca-country'), venue: g('ca-venue'), description: g('ca-desc') };
     }
 
     function caOpen(id) {
@@ -1510,6 +1582,7 @@
     }
 
     function caSave(btn) {
+        if (!caCountryOk()) return;
         var body = caFormValues(), a = CA.current;
         CIPRMS.busy(btn, function () {
             return CIPRMS.api(a ? '/api/college-activities/' + a.id : '/api/college-activities', { method: a ? 'PATCH' : 'POST', json: body }).then(function (res) {
@@ -1561,18 +1634,22 @@
         });
     }
     function caRemoveFile(docId, btn) {
-        if (!CA.current || !confirm('Remove this file from the activity?')) return;
-        CIPRMS.busy(btn, function () {
-            return CIPRMS.api('/api/college-activities/' + CA.current.id + '/documents/' + docId, { method: 'DELETE' }).then(function (res) {
-                if (res.ok) { caStore(res.data.activity); caSetForm(res.data.activity); }
-            });
-        }, false);
+        if (!CA.current) return;
+        CIPRMS.confirm({ title: 'Remove this file?', message: 'It will be taken off this activity.', okLabel: 'Remove', icon: 'ri-delete-bin-line', tone: 'danger' }).then(function (ok) {
+            if (!ok) return;
+            CIPRMS.busy(btn, function () {
+                return CIPRMS.api('/api/college-activities/' + CA.current.id + '/documents/' + docId, { method: 'DELETE' }).then(function (res) {
+                    if (res.ok) { caStore(res.data.activity); caSetForm(res.data.activity); }
+                });
+            }, false);
+        });
     }
     function caRemovePending(key, index) {
         if (CA.pending[key]) { CA.pending[key].splice(index, 1); caPaint(); }
     }
     // New activity: details + every file in one request; the activity is created already sent to CIRL (Pending).
     function caSubmitNew(btn) {
+        if (!caCountryOk()) return;
         var t = CA.types.find(function (x) { return x.name === document.getElementById('ca-type').value; });
         if (!t) { CIPRMS.toast('Choose the type of activity.', 'error'); return; }
         var fd = new FormData(), body = caFormValues();
@@ -1589,6 +1666,7 @@
         }, 'Sending ' + count + ' file' + (count === 1 ? '' : 's') + '…');
     }
     function caSubmit(btn) {
+        if (!caCountryOk()) return;
         var a = CA.current; if (!a) return caSubmitNew(btn);
         CIPRMS.busy(btn, function () {
             // Save any edits to the details first, then send.
@@ -1603,16 +1681,19 @@
         }, 'Sending…');
     }
     function caDelete(btn) {
-        var a = CA.current; if (!a || !confirm('Delete this draft and its uploaded files?')) return;
-        CIPRMS.busy(btn, function () {
-            return CIPRMS.api('/api/college-activities/' + a.id, { method: 'DELETE' }).then(function (res) {
-                if (!res.ok) return;
-                CA.rows = CA.rows.filter(function (r) { return r.id !== a.id; });
-                CA.current = null; caRender();
-                bootstrap.Modal.getOrCreateInstance(document.getElementById('ca-modal')).hide();
-                CIPRMS.toast('Draft deleted.', 'success');
-            });
-        }, 'Deleting…');
+        var a = CA.current; if (!a) return;
+        CIPRMS.confirm({ title: 'Delete this draft?', message: 'The draft and its uploaded files will be deleted.', okLabel: 'Delete', icon: 'ri-delete-bin-line', tone: 'danger' }).then(function (ok) {
+            if (!ok) return;
+            CIPRMS.busy(btn, function () {
+                return CIPRMS.api('/api/college-activities/' + a.id, { method: 'DELETE' }).then(function (res) {
+                    if (!res.ok) return;
+                    CA.rows = CA.rows.filter(function (r) { return r.id !== a.id; });
+                    CA.current = null; caRender();
+                    bootstrap.Modal.getOrCreateInstance(document.getElementById('ca-modal')).hide();
+                    CIPRMS.toast('Draft deleted.', 'success');
+                });
+            }, 'Deleting…');
+        });
     }
 
     // ?tab=activities[&id=N] (from a notification) opens the tab, and the activity.

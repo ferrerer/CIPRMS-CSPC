@@ -1187,7 +1187,7 @@
             fetch('/api/accreditations', { headers: { 'X-Requested-With': 'ciprms' }, cache: 'no-store' })
                 .then(function (r) { return r.ok ? r.json() : Promise.reject(); })
                 .then(function (rows) {
-                    rows = Array.isArray(rows) ? rows : [];
+                    rows = (Array.isArray(rows) ? rows : []).filter(function (r) { return !r.archived; });   // archived records don't count
                     var inProg = ['Planned', 'Applied', 'Under Assessment'];
                     var n = {
                         accredited: rows.filter(function (r) { return r.displayStatus === 'Accredited' || r.displayStatus === 'Expiring Soon'; }).length,

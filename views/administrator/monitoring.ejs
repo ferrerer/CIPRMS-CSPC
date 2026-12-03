@@ -504,7 +504,7 @@
                                             <p class="fs-12 text-muted mb-0 mt-1">Every accreditation undertaking — planned, in progress, granted or lapsed — with its validity, so nothing expires unnoticed.</p>
                                         </div>
                                         <div class="d-flex gap-2">
-                                            <button type="button" class="btn btn-sm btn-soft-success" onclick="acExportCsv()"><i class="ri-file-excel-2-line me-1"></i>Export (Excel)</button>
+                                            <button type="button" class="btn btn-sm btn-soft-primary" onclick="acReport()" title="Preview a report with these same filters, right here"><i class="ri-file-chart-2-line me-1"></i>Generate Report</button>
                                             <button type="button" class="btn btn-sm btn-success" onclick="acOpenForm()"><i class="ri-add-line me-1"></i>Add Accreditation</button>
                                         </div>
                                     </div>
@@ -514,10 +514,11 @@
                                         <div id="ac-body" class="d-none">
                                             <div class="ac-tiles mb-3" id="ac-tiles"></div>
                                             <div class="d-flex flex-wrap gap-2 align-items-end mb-3">
-                                                <div class="search-box" style="width:260px;max-width:100%"><input type="text" class="form-control" id="ac-search" oninput="acRender()"><i class="ri-search-line search-icon"></i></div>
+                                                <div class="search-box" style="width:320px;max-width:100%;order:99;margin-left:auto"><input type="text" class="form-control" id="ac-search" oninput="acRender()"><i class="ri-search-line search-icon"></i></div>
                                                 <select class="form-select" id="ac-f-scope" style="width:auto" onchange="acRender()"><option value="">All scopes</option><option>International</option><option>Local</option></select>
                                                 <select class="form-select" id="ac-f-status" style="width:auto" onchange="acRender()"><option value="">All statuses</option><option>Planned</option><option>Applied</option><option>Under Assessment</option><option>Accredited</option><option>Expiring Soon</option><option>Expired</option><option>Not Granted</option><option>Withdrawn</option></select>
                                                 <button type="button" class="btn btn-soft-primary" onclick="acClearFilters()"><i class="ri-refresh-line me-1"></i>Clear Filters</button>
+                                                <div class="form-check form-switch ms-1 mb-2"><input class="form-check-input" type="checkbox" id="ac-show-archived" onchange="acRender()"><label class="form-check-label fs-13" for="ac-show-archived"><i class="ri-archive-line me-1"></i>Show archived</label></div>
                                             </div>
                                             <div class="table-responsive">
                                                 <table class="table table-sm ac-table mb-0">
@@ -546,6 +547,26 @@
         .cav-sub { font-size: .75rem; color: var(--vz-secondary-color, #878a99); }
         .cav-prog { height: 6px; border-radius: 3px; background: var(--vz-light, #eef0f3); overflow: hidden; width: 100px; }
         .cav-prog > span { display: block; height: 100%; background: var(--vz-success, #0ab39c); }
+        /* Review popup (2026-12-02 redesign): summary header, icon detail tiles, progress, timeline. */
+        .cavd-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; padding: 1rem 1.1rem; border-radius: .6rem;
+            background: linear-gradient(135deg, rgba(64, 81, 137, .07), rgba(10, 179, 156, .05)); border: 1px solid var(--vz-border-color, #e9ebec); }
+        .cavd-kicker { font-size: .6875rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--vz-primary, #405189); }
+        .cavd-title { font-size: 1.15rem; font-weight: 700; color: var(--vz-heading-color, #212529); word-break: break-word; margin: .15rem 0 .35rem; }
+        .cavd-meta { display: flex; flex-wrap: wrap; gap: .3rem 1rem; font-size: .8rem; color: var(--vz-secondary-color, #878a99); }
+        .cavd-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; }
+        @media (max-width: 767.98px) { .cavd-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+        .cavd-tile { display: flex; gap: .6rem; align-items: flex-start; padding: .65rem .75rem; border: 1px solid var(--vz-border-color, #e9ebec); border-radius: .5rem; min-width: 0; }
+        .cavd-ico { width: 32px; height: 32px; border-radius: .45rem; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; font-size: 1rem;
+            background: rgba(64, 81, 137, .08); color: var(--vz-primary, #405189); }
+        .cavd-tile .v { font-weight: 600; font-size: .85rem; word-break: break-word; }
+        .cavd-box { white-space: pre-wrap; word-break: break-word; padding: .65rem .8rem; border-radius: .5rem; background: var(--vz-light, #f3f6f9); font-size: .85rem; }
+        .cavd-prog { height: 6px; border-radius: 3px; background: var(--vz-light, #eef0f3); overflow: hidden; }
+        .cavd-prog > span { display: block; height: 100%; background: var(--vz-success, #0ab39c); }
+        .cavd-tl { list-style: none; margin: 0; padding: 0 0 0 1.1rem; border-left: 2px solid var(--vz-border-color, #e9ebec); }
+        .cavd-tl li { position: relative; padding: 0 0 .8rem .35rem; font-size: .8rem; }
+        .cavd-tl li::before { content: ""; position: absolute; left: -1.53rem; top: .25rem; width: 12px; height: 12px; border-radius: 50%; background: var(--vz-card-bg, #fff); border: 2px solid var(--vz-primary, #405189); }
+        .cavd-tl li.ok::before { border-color: var(--vz-success, #0ab39c); background: var(--vz-success, #0ab39c); }
+        .cavd-tl li.back::before { border-color: var(--vz-danger, #f06548); }
         .cav-label { font-size: .6875rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--vz-secondary-color, #878a99); margin-bottom: .2rem; }
         .cav-section { font-size: .75rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--vz-primary, #405189); border-bottom: 1px solid var(--vz-border-color, #e9ebec); padding-bottom: .35rem; margin: 1rem 0 .7rem; }
         .cav-slot { border: 1px solid var(--vz-border-color, #e9ebec); border-radius: .5rem; padding: .55rem .8rem; margin-bottom: .5rem; }
@@ -559,7 +580,7 @@
                 <h4 class="card-title mb-0"><i class="ri-calendar-check-line text-primary me-1"></i>College Activities</h4>
                 <p class="fs-12 text-muted mb-0 mt-1">Activities the colleges recorded with their required documents. Review each one: approve it, or return it with what to fix.</p>
             </div>
-            <button type="button" class="btn btn-sm btn-soft-success" onclick="cavExport()"><i class="ri-file-excel-2-line me-1"></i>Export (Excel)</button>
+            <button type="button" class="btn btn-sm btn-soft-primary" onclick="cavReport()" title="Preview a report with these same filters, right here"><i class="ri-file-chart-2-line me-1"></i>Generate Report</button>
         </div>
         <div class="card-body pt-0">
             <div id="cav-loading" class="text-muted fs-13 py-3"><span class="spinner-border spinner-border-sm me-2"></span>Loading college activities…</div>
@@ -567,7 +588,7 @@
             <div id="cav-body" class="d-none">
                 <div class="cav-tiles mb-3" id="cav-tiles"></div>
                 <div class="d-flex flex-wrap gap-2 align-items-end mb-3">
-                    <div class="search-box" style="width:260px;max-width:100%"><input type="text" class="form-control" id="cav-search" oninput="cavRender()"><i class="ri-search-line search-icon"></i></div>
+                    <div class="search-box" style="width:320px;max-width:100%;order:99;margin-left:auto"><input type="text" class="form-control" id="cav-search" oninput="cavRender()"><i class="ri-search-line search-icon"></i></div>
                     <select class="form-select" id="cav-f-unit" style="width:auto" onchange="cavRender()"><option value="">All colleges</option></select>
                     <select class="form-select" id="cav-f-type" style="width:auto" onchange="cavRender()"><option value="">All types</option></select>
                     <select class="form-select" id="cav-f-status" style="width:auto" onchange="cavRender()"><option value="">All statuses</option><option>Pending</option><option>Returned</option><option>Approved</option></select>
@@ -588,7 +609,7 @@
     <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg">
         <div class="modal-content">
             <div class="modal-header">
-                <div><h5 class="modal-title mb-0" id="cav-title">Activity</h5><div class="fs-12 text-muted" id="cav-subtitle"></div></div>
+                <div><h5 class="modal-title mb-0"><i class="ri-calendar-check-line text-primary me-2"></i><span id="cav-title">College Activity</span></h5><div class="fs-12 text-muted" id="cav-subtitle"></div></div>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body" id="cav-modal-body"></div>
@@ -1403,7 +1424,8 @@
         }
 
         function acRender() {
-            var rows = AC.rows || [];
+            var showArchived = !!(document.getElementById('ac-show-archived') || {}).checked;
+            var rows = (AC.rows || []).filter(function (r) { return !!r.archived === showArchived; });
             var count = function (fn) { return rows.filter(fn).length; };
             var tiles = [
                 ['accredited', 'ri-award-fill', 'bg-success-subtle text-success', count(function (r) { return r.displayStatus === 'Accredited' || r.displayStatus === 'Expiring Soon'; }), 'Accredited (valid)'],
@@ -1429,15 +1451,17 @@
                 return true;
             });
             var body = document.getElementById('ac-table-body');
-            if (!rows.length) { body.innerHTML = '<tr><td colspan="7" class="text-center text-muted py-4"><i class="ri-award-line fs-3 d-block mb-1"></i>No accreditations recorded yet. Click <strong>Add Accreditation</strong> to start monitoring one.</td></tr>'; return; }
+            if (!rows.length) { body.innerHTML = showArchived ? '<tr><td colspan="7" class="text-center text-muted py-4"><i class="ri-archive-line fs-3 d-block mb-1"></i>No archived accreditations.</td></tr>' : '<tr><td colspan="7" class="text-center text-muted py-4"><i class="ri-award-line fs-3 d-block mb-1"></i>No accreditations recorded yet. Click <strong>Add Accreditation</strong> to start monitoring one.</td></tr>'; return; }
             if (!list.length) { body.innerHTML = '<tr><td colspan="7" class="text-center text-muted py-3">No accreditation matches these filters.</td></tr>'; return; }
             body.innerHTML = list.map(function (r) {
                 var pill = '<span class="badge table-pill ' + (AC_STATUS_CLS[r.displayStatus] || 'bg-light text-muted') + '">' +
                     (r.displayStatus === 'Expiring Soon' ? '<i class="ri-alarm-warning-fill me-1"></i>' : r.displayStatus === 'Expired' ? '<i class="ri-close-circle-fill me-1"></i>' : '') + acEsc(r.displayStatus) + '</span>';
                 var valid = r.validUntil ? acFmt(r.validUntil) + '<div class="ac-sub">' + (r.daysLeft < 0 ? 'Expired ' + Math.abs(r.daysLeft) + ' days ago' : r.daysLeft + ' days left') + '</div>' : '<span class="text-muted">—</span>';
                 var actions = (r.link ? '<a class="btn btn-sm btn-soft-secondary" href="' + acEsc(r.link) + '" target="_blank" rel="noopener" title="Open certificate / Drive link"><i class="ri-external-link-line"></i></a> ' : '') +
-                    '<button type="button" class="btn btn-sm btn-soft-primary" onclick="acOpenForm(' + r.id + ')" title="Edit"><i class="ri-edit-line"></i></button>' +
-                    (AC_IS_ADMIN ? ' <button type="button" class="btn btn-sm btn-soft-danger" onclick="acDelete(' + r.id + ')" title="Delete"><i class="ri-delete-bin-line"></i></button>' : '');
+                    (r.archived
+                        ? '<button type="button" class="btn btn-sm btn-soft-secondary" onclick="acArchive(' + r.id + ', false, this)" title="Unarchive — back to the active list"><i class="ri-archive-line me-1"></i>Unarchive</button>'
+                        : '<button type="button" class="btn btn-sm btn-soft-primary" onclick="acOpenForm(' + r.id + ')" title="Edit"><i class="ri-edit-line me-1"></i>Edit</button> ' +
+                          '<button type="button" class="btn btn-sm btn-soft-info" onclick="acArchive(' + r.id + ', true, this)" title="Archive — keep the record but remove it from the active list"><i class="ri-archive-line me-1"></i>Archive</button>');
                 return '<tr><td><div class="fw-semibold">' + acEsc(r.body) + '</div><div class="ac-sub">' + acEsc(r.scope || 'International') + '</div></td>' +
                     '<td>' + acEsc(r.program) + (r.unit ? '<div class="ac-sub">' + acEsc(r.unit) + '</div>' : '') + '</td>' +
                     '<td>' + (r.level ? acEsc(r.level) : '<span class="text-muted">—</span>') + (r.grantedDate ? '<div class="ac-sub">Granted ' + acFmt(r.grantedDate) + '</div>' : (r.appliedDate ? '<div class="ac-sub">Applied ' + acFmt(r.appliedDate) + '</div>' : '')) + '</td>' +
@@ -1447,7 +1471,7 @@
             }).join('');
         }
         function acTile(key) { AC.tileFilter = AC.tileFilter === key ? '' : key; acRender(); }
-        function acClearFilters() { ['ac-search', 'ac-f-scope', 'ac-f-status'].forEach(function (id) { document.getElementById(id).value = ''; }); AC.tileFilter = ''; acRender(); }
+        function acClearFilters() { ['ac-search', 'ac-f-scope', 'ac-f-status'].forEach(function (id) { document.getElementById(id).value = ''; }); AC.tileFilter = ''; document.getElementById('ac-show-archived').checked = false; acRender(); }
 
         function acOpenForm(id) {
             var r = id ? (AC.rows || []).filter(function (x) { return x.id === id; })[0] : null;
@@ -1479,12 +1503,26 @@
                   acLoad(true);
               }).catch(function () { btn.disabled = false; err.textContent = 'Network error. Please try again.'; err.classList.remove('d-none'); });
         }
-        function acDelete(id) {
+        // Archive / Restore (2026-12-02) — replaces Delete: the record is kept and can be restored from "Show archived".
+        function acArchive(id, archived, btn) {
             var r = (AC.rows || []).filter(function (x) { return x.id === id; })[0];
-            if (!r || !window.confirm('Delete the accreditation record "' + r.body + ' — ' + r.program + '"? This cannot be undone.')) return;
-            fetch('/api/accreditations/' + id, { method: 'DELETE', headers: { 'X-Requested-With': 'ciprms' } })
-                .then(function (res) { return res.json().then(function (b) { return { ok: res.ok, b: b }; }); })
-                .then(function (res) { if (!res.ok) { alert(res.b.error || 'Could not delete.'); return; } acLoad(true); });
+            if (!r) return;
+            // In-page confirmation (not the browser pop-up); restoring needs no confirmation.
+            var ask = archived ? CIPRMS.confirm({
+                title: 'Archive this accreditation?',
+                message: r.body + ' — ' + r.program + '\n\nIt leaves the active list, tiles and reports but is kept. Turn on "Show archived" to see or unarchive it.',
+                okLabel: 'Archive', icon: 'ri-archive-line', tone: 'info'
+            }) : Promise.resolve(true);
+            ask.then(function (ok) {
+                if (!ok) return;
+                CIPRMS.busy(btn, function () {
+                    return CIPRMS.api('/api/accreditations/' + id + '/archive', { method: 'PATCH', json: { archived: archived } }).then(function (res) {
+                        if (!res.ok) return;
+                        CIPRMS.toast(archived ? 'Accreditation archived.' : 'Accreditation unarchived.', 'success');
+                        acLoad(true);
+                    });
+                }, false);
+            });
         }
         function acExportCsv() {
             var rows = AC.rows || [];
@@ -1496,8 +1534,18 @@
             a.download = 'Accreditation Monitoring.csv';
             document.body.appendChild(a); a.click(); a.remove();
         }
+        // Generate Report (2026-12-02) — replaces Export (Excel): preview first, then Export PDF / Excel; follows the
+        // search box, Scope, Status and the selected tile.
+        function acReport() {
+            CIPRMS.moduleReport.open('accreditation', {
+                q: document.getElementById('ac-search').value, scope: document.getElementById('ac-f-scope').value,
+                status: document.getElementById('ac-f-status').value, tile: AC.tileFilter,
+                archived: document.getElementById('ac-show-archived').checked ? 'true' : ''
+            });
+        }
+        window.acReport = acReport;
         window.acLoad = acLoad; window.acRender = acRender; window.acTile = acTile; window.acClearFilters = acClearFilters;
-        window.acOpenForm = acOpenForm; window.acSave = acSave; window.acDelete = acDelete; window.acExportCsv = acExportCsv;
+        window.acOpenForm = acOpenForm; window.acSave = acSave; window.acArchive = acArchive;
         if (new URLSearchParams(window.location.search).get('tab') === 'accreditation') monTab('accreditation');
     </script>
     <script>
@@ -1586,30 +1634,53 @@
         }
         function cavPaint() {
             var a = CAV.current;
-            document.getElementById('cav-title').textContent = a.title;
-            document.getElementById('cav-subtitle').innerHTML = cavPill(a.status) + ' <span class="ms-1">' + cavEsc(a.unit || '') + (a.unit ? ' · ' : '') + 'sent by ' + cavEsc(a.createdBy) + (a.submittedAt ? ', ' + cavFmt(a.submittedAt) : '') + '</span>';
-            function field(label, value, col) { return '<div class="' + (col || 'col-sm-6') + '"><div class="cav-label">' + label + '</div><div class="fw-medium">' + (value ? value : '<span class="text-muted fw-normal">—</span>') + '</div></div>'; }
+            document.getElementById('cav-title').textContent = 'College Activity #' + a.id;
+            document.getElementById('cav-subtitle').textContent = a.status === 'Pending' ? 'Review the details and documents, then approve or return it.' : '';
+            function tile(icon, label, value) {
+                return '<div class="cavd-tile"><span class="cavd-ico"><i class="' + icon + '"></i></span><div style="min-width:0"><div class="cav-label mb-0">' + label + '</div>' +
+                    '<div class="v">' + (value ? value : '<span class="text-muted fw-normal">—</span>') + '</div></div></div>';
+            }
             function fileRow(f) { return '<div class="cav-file"><i class="ri-file-text-line text-muted"></i><a href="' + cavEsc(f.fileLink) + '" target="_blank" rel="noopener" title="' + cavEsc(f.originalFilename) + '">' + cavEsc(f.originalFilename) + '</a><span class="text-muted ms-auto text-nowrap">' + cavFmt(f.uploadedAt) + '</span></div>'; }
             var slots = (a.checklist || []).map(function (s) {
                 var has = s.files.length > 0;
                 return '<div class="cav-slot' + (has ? ' done' : '') + '"><div class="d-flex align-items-center gap-2"><i class="fs-16 ' + (has ? 'ri-checkbox-circle-fill text-success' : 'ri-close-circle-line text-danger') + '"></i><span class="fw-medium fs-13">' + cavEsc(s.label) + '</span>' +
-                    (has ? '' : '<span class="ms-auto fs-12 text-danger">Missing</span>') + '</div>' + s.files.map(fileRow).join('') + '</div>';
+                    (has ? '<span class="ms-auto fs-12 text-muted">' + s.files.length + ' file' + (s.files.length === 1 ? '' : 's') + '</span>' : '<span class="ms-auto fs-12 text-danger">Missing</span>') + '</div>' + s.files.map(fileRow).join('') + '</div>';
             }).join('');
             if ((a.otherFiles || []).length) slots += '<div class="cav-slot"><div class="d-flex align-items-center gap-2"><i class="fs-16 ri-attachment-2 text-muted"></i><span class="fw-medium fs-13">Other supporting documents</span></div>' + a.otherFiles.map(fileRow).join('') + '</div>';
+            var pct = a.requiredCount ? Math.round(a.completedCount / a.requiredCount * 100) : 0;
             var hist = (a.history || []).slice().reverse().map(function (h) {
-                return '<li class="mb-1">' + cavPill(h.status === 'Draft' ? 'Draft' : h.status) + ' <span class="text-muted">' + cavFmt(h.at) + ' · ' + cavEsc(h.by) + '</span>' + (h.note ? '<div class="ms-1 mt-1">' + cavEsc(h.note) + '</div>' : '') + '</li>';
+                var cls = h.status === 'Approved' ? 'ok' : h.status === 'Returned' ? 'back' : '';
+                return '<li class="' + cls + '"><div>' + cavPill(h.status) + ' <span class="text-muted ms-1">' + cavFmt(h.at) + ' · ' + cavEsc(h.by) + '</span></div>' + (h.note ? '<div class="mt-1">' + cavEsc(h.note) + '</div>' : '') + '</li>';
             }).join('');
-            var html = '<div class="row g-3">' +
-                field('Type of activity', cavEsc(a.activityType)) + field('Date', cavDates(a)) +
-                field('Mode', cavEsc(a.mode)) + field('Venue / platform', cavEsc(a.venue)) +
-                field('Partner institution', cavEsc(a.partnerInstitution)) + field('Country', cavEsc(a.country)) +
-                field('Participants', a.participants != null ? String(a.participants) : '') + field('College', cavEsc(a.unit)) +
-                (a.description ? '<div class="col-12"><div class="cav-label">Description / objectives</div><div style="white-space:pre-wrap">' + cavEsc(a.description) + '</div></div>' : '') +
+            var html =
+                // Summary header: type, title, college / sender / date — status on the right
+                '<div class="cavd-head"><div style="min-width:0">' +
+                    '<div class="cavd-kicker">' + cavEsc(a.activityType) + '</div>' +
+                    '<div class="cavd-title">' + cavEsc(a.title) + '</div>' +
+                    '<div class="cavd-meta">' +
+                        (a.unit ? '<span><i class="ri-government-line me-1"></i>' + cavEsc(a.unit) + '</span>' : '') +
+                        '<span><i class="ri-user-line me-1"></i>' + cavEsc(a.createdBy) + '</span>' +
+                        (a.submittedAt ? '<span><i class="ri-send-plane-line me-1"></i>Sent ' + cavFmt(a.submittedAt) + '</span>' : '') +
+                    '</div></div>' +
+                    '<div class="text-end flex-shrink-0"><div class="cav-label">Status</div>' + cavPill(a.status) + '</div>' +
                 '</div>' +
-                '<div class="cav-section d-flex justify-content-between"><span>Required documents</span><span class="fw-normal text-muted" style="text-transform:none;letter-spacing:0">' + a.completedCount + ' of ' + a.requiredCount + ' uploaded</span></div>' + slots +
-                (a.remarks && a.status !== 'Pending' ? '<div class="cav-section">Remarks</div><div class="alert ' + (a.status === 'Returned' ? 'alert-warning' : 'alert-success') + ' mb-0" style="white-space:pre-wrap">' + cavEsc(a.remarks) + '<div class="fs-12 mt-1 opacity-75">— ' + cavEsc(a.reviewedBy || '') + (a.reviewedAt ? ', ' + cavFmt(a.reviewedAt) : '') + '</div></div>' : '') +
-                (a.status === 'Pending' ? '<div class="cav-section">Your review</div><label class="form-label fs-13" for="cav-remarks">Remarks <span class="text-muted fw-normal">(required when returning)</span></label><textarea class="form-control" id="cav-remarks" rows="3" maxlength="2000"></textarea>' : '') +
-                (hist ? '<div class="cav-section">History</div><ul class="list-unstyled fs-12 mb-0">' + hist + '</ul>' : '');
+                // Details
+                '<div class="cav-section">Activity details</div>' +
+                '<div class="cavd-grid">' +
+                    tile('ri-calendar-line', 'Date', cavDates(a)) +
+                    tile('ri-computer-line', 'Mode', cavEsc(a.mode)) +
+                    tile('ri-map-pin-line', 'Venue / platform', cavEsc(a.venue)) +
+                    tile('ri-building-line', 'Partner institution', cavEsc(a.partnerInstitution)) +
+                    tile('ri-earth-line', 'Country', cavEsc(a.country)) +
+                    tile('ri-government-line', 'College', cavEsc(a.unit)) +
+                '</div>' +
+                (a.description ? '<div class="cav-section">Description / objectives</div><div class="cavd-box">' + cavEsc(a.description) + '</div>' : '') +
+                // Required documents with progress
+                '<div class="cav-section d-flex justify-content-between align-items-center"><span>Required documents</span><span class="fw-normal text-muted" style="text-transform:none;letter-spacing:0">' + a.completedCount + ' of ' + a.requiredCount + ' uploaded</span></div>' +
+                '<div class="cavd-prog mb-2"><span style="width:' + pct + '%"></span></div>' + slots +
+                (a.remarks && a.status !== 'Pending' ? '<div class="cav-section">Remarks from CIRL</div><div class="alert ' + (a.status === 'Returned' ? 'alert-warning' : 'alert-success') + ' mb-0" style="white-space:pre-wrap"><i class="' + (a.status === 'Returned' ? 'ri-arrow-go-back-line' : 'ri-checkbox-circle-line') + ' me-1"></i>' + cavEsc(a.remarks) + '<div class="fs-12 mt-1 opacity-75">— ' + cavEsc(a.reviewedBy || '') + (a.reviewedAt ? ', ' + cavFmt(a.reviewedAt) : '') + '</div></div>' : '') +
+                (a.status === 'Pending' ? '<div class="cav-section">Your review</div><label class="form-label fw-semibold fs-13 mb-1" for="cav-remarks"><i class="ri-chat-3-line me-1 text-primary"></i>Comment / Notes <span class="text-muted fw-normal fs-12">(required when returning for revision · optional when approving)</span></label><textarea class="form-control" id="cav-remarks" rows="3" maxlength="2000"></textarea>' : '') +
+                (hist ? '<div class="cav-section">History</div><ul class="cavd-tl">' + hist + '</ul>' : '');
             document.getElementById('cav-modal-body').innerHTML = html;
             document.getElementById('cav-footer').innerHTML = '<button type="button" class="btn btn-light" data-bs-dismiss="modal">Close</button>' +
                 (a.status === 'Pending'
@@ -1637,8 +1708,8 @@
         }
         function cavExport() {
             var rows = CAV.rows || [];
-            var lines = [['Activity', 'Type', 'College', 'Submitted by', 'Start date', 'End date', 'Mode', 'Venue', 'Partner institution', 'Country', 'Participants', 'Required documents uploaded', 'Status', 'Date sent', 'Reviewed by', 'Remarks']];
-            rows.forEach(function (r) { lines.push([r.title, r.activityType, r.unit, r.createdBy, r.startDate, r.endDate, r.mode, r.venue, r.partnerInstitution, r.country, r.participants, r.completedCount + ' of ' + r.requiredCount, CAV_LABEL[r.status] || r.status, (r.submittedAt || '').slice(0, 10), r.reviewedBy, r.remarks]); });
+            var lines = [['Activity', 'Type', 'College', 'Submitted by', 'Start date', 'End date', 'Mode', 'Venue', 'Partner institution', 'Country', 'Required documents uploaded', 'Status', 'Date sent', 'Reviewed by', 'Remarks']];
+            rows.forEach(function (r) { lines.push([r.title, r.activityType, r.unit, r.createdBy, r.startDate, r.endDate, r.mode, r.venue, r.partnerInstitution, r.country, r.completedCount + ' of ' + r.requiredCount, CAV_LABEL[r.status] || r.status, (r.submittedAt || '').slice(0, 10), r.reviewedBy, r.remarks]); });
             var csv = '﻿' + lines.map(function (l) { return l.map(function (v) { v = String(v == null ? '' : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(','); }).join('\r\n');
             var el = document.createElement('a');
             el.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
@@ -1652,6 +1723,14 @@
             CAV_QS.delete('id');
             cavOpen(id);
         }
+        // Generate Report (2026-12-02) — replaces Export (Excel); follows the search box, College, Type, Status and tile.
+        function cavReport() {
+            CIPRMS.moduleReport.open('activities', {
+                q: document.getElementById('cav-search').value, unit: document.getElementById('cav-f-unit').value,
+                atype: document.getElementById('cav-f-type').value, status: document.getElementById('cav-f-status').value || CAV.tile
+            });
+        }
+        window.cavReport = cavReport;
         window.cavLoad = cavLoad; window.cavRender = cavRender; window.cavTile = cavTile; window.cavClearFilters = cavClearFilters;
         window.cavOpen = cavOpen; window.cavReview = cavReview; window.cavExport = cavExport;
         if (CAV_QS.get('tab') === 'activities') monTab('activities');
@@ -1659,5 +1738,6 @@
             CIPRMS.live(['collegeActivity.updated'], function () { return CAV.rows ? cavLoad(true) : true; }, { debounce: 250 });
         }
     </script>
+<%- include('../partials/module_report_modal') %>
 </body>
 </html>

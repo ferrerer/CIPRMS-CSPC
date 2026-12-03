@@ -3771,7 +3771,18 @@ app.delete('/api/settings/signature', requireStaffAccess, async (req, res) => {
 // Everything else — the upload pipeline, Document Library archiving (and therefore the existing
 // GET /uploads/documents/:filename authorization, see isOwnerOfLinkedRequest's new 'college-request' branch
 // below), notifications, and audit trail — is reused exactly as Document Requests already uses it.
-const CDR_REQUEST_TYPES = ['MOA', 'MOU', 'Accreditation'];
+// 'Activity' (2026-12-02): an activity request — its nature is one of the College Activity types, and its required
+// documents default to that type's list (COLLEGE_ACTIVITY_TYPES / COLLEGE_ACTIVITY_DOCS).
+// 'Re-entry Travel Form' (2026-12-02): five steps for the Dean — 1) fill out CIRL's Google Form (googleFormUrl),
+// 2–5) upload the four required documents (requiredDocuments; these defaults unless CIRL lists its own).
+const CDR_REQUEST_TYPES = ['MOA', 'MOU', 'Accreditation', 'Activity', 'Re-entry Travel Form'];
+const REENTRY_TYPE = 'Re-entry Travel Form';
+const REENTRY_DEFAULT_DOCUMENTS = [
+  'Travel Report / Narrative Report',
+  'Certificate of Appearance / Participation',
+  'Passport Pages with Arrival Stamp and Boarding Passes',
+  'Liquidation Report with Official Receipts'
+];
 const CDR_STATUSES = ['Pending', 'Submitted', 'Returned for Revision', 'Completed'];
 
 function cdrLinkForRole(role, id) {
@@ -3822,6 +3833,24 @@ app.post('/api/college-requests', requireStaffAccess, announce('collegeRequest')
   if (!CDR_REQUEST_TYPES.includes(requestType)) {
     return res.status(400).json({ error: `requestType must be one of: ${CDR_REQUEST_TYPES.join(', ')}.` });
   }
+  // Activity request: the nature (type of activity) is required, and picks the default required documents.
+  const nature = requestType === 'Activity' ? String(req.body.nature || '').trim() : '';
+  if (requestType === 'Activity') {
+    if (!COLLEGE_ACTIVITY_TYPES[nature]) return res.status(400).json({ error: 'Choose the nature of the activity.' });
+    if (!requiredDocuments.length) requiredDocuments = COLLEGE_ACTIVITY_TYPES[nature].map(k => COLLEGE_ACTIVITY_DOCS[k]);
+  }
+  // Re-entry Travel Form: step 1 is CIRL's Google Form — an https link (Google Forms) is required.
+  let googleFormUrl = '';
+  if (requestType === REENTRY_TYPE) {
+    try {
+      const u = new URL(String(req.body.googleFormUrl || '').trim());
+      if (u.protocol !== 'https:') throw new Error('not https');
+      googleFormUrl = u.toString().slice(0, 1000);
+    } catch (_) {
+      return res.status(400).json({ error: 'Enter the Google Form link (it should start with https://).' });
+    }
+    if (!requiredDocuments.length) requiredDocuments = REENTRY_DEFAULT_DOCUMENTS.slice();
+  }
   if (!title || !title.trim()) {
     return res.status(400).json({ error: 'A request title is required.' });
   }
@@ -3854,6 +3883,8 @@ app.post('/api/college-requests', requireStaffAccess, announce('collegeRequest')
     const entry = await insertWithNextId(db.collection('collegedeanrequests'), (nextId) => ({
       id: nextId,
       requestType,
+      ...(nature ? { nature } : {}),
+      ...(googleFormUrl ? { googleFormUrl } : {}),
       title: title.trim().slice(0, 300),
       instructions: (instructions || '').trim().slice(0, 4000),
       description: (description || '').trim().slice(0, 4000),
@@ -3920,6 +3951,8 @@ app.post('/api/college-requests/:id/reference-documents', requireStaffAccess, an
     }
     const id = parseInt(req.params.id);
     const note = (req.body.note || '').trim().slice(0, 1000);
+    // Which required document this file is for (2026-12-02 checklist) — kept only if it is one of the request's own.
+    const requirementIn = String(req.body.requirement || '').trim().slice(0, 300);
     const actor = req.session.user;
     try {
       const db = getDb();
@@ -3941,10 +3974,12 @@ app.post('/api/college-requests/:id/reference-documents', requireStaffAccess, an
           requestType: 'college-request'
         }, ackMeta || {}));
 
+        const requirement = requirementIn && (target.requiredDocuments || []).includes(requirementIn) ? requirementIn : '';
         const docRecord = {
           documentId, fileLink, originalFilename: req.file.originalname,
           uploadedAt: new Date().toISOString(), uploadedBy: actor.name, uploadedByEmail: actor.email,
-          note, fileType: req.file.mimetype, fileSize: req.file.size
+          note, fileType: req.file.mimetype, fileSize: req.file.size,
+          ...(requirement ? { requirement } : {})
         };
         await db.collection('collegedeanrequests').updateOne({ id }, {
           $push: { referenceDocuments: docRecord },
@@ -3972,6 +4007,42 @@ app.post('/api/college-requests/:id/reference-documents', requireStaffAccess, an
       res.status(500).json({ error: 'Unable to save the uploaded document right now. Please try again.' });
     }
   });
+});
+
+// Browse Document Library (2026-12-02): attach documents ALREADY in the library to a college request as reference
+// documents — no re-upload. Body: { documentIds: [..], requirement }. Each becomes a reference document (linked: true)
+// with the library name; the assigned Dean downloads it like any other reference document.
+app.post('/api/college-requests/:id/reference-documents/link', requireStaffAccess, announce('collegeRequest'), async (req, res) => {
+  const id = parseInt(req.params.id);
+  const ids = [...new Set((Array.isArray(req.body.documentIds) ? req.body.documentIds : []).map(x => parseInt(x)).filter(Number.isInteger))].slice(0, 20);
+  if (!ids.length) return res.status(400).json({ error: 'Choose at least one document from the library.' });
+  try {
+    const db = getDb();
+    const target = await db.collection('collegedeanrequests').findOne({ id });
+    if (!target) return res.status(404).json({ error: 'College request not found.' });
+    const requirementIn = String(req.body.requirement || '').trim().slice(0, 300);
+    const requirement = requirementIn && (target.requiredDocuments || []).includes(requirementIn) ? requirementIn : '';
+    const already = new Set((target.referenceDocuments || []).map(d => d.documentId));
+    const docs = await db.collection('documents').find({
+      id: { $in: ids }, requestType: { $ne: 'partnership-lau-review' }, superseded: { $ne: true }, fileLink: { $ne: null }
+    }).toArray();
+    const now = new Date().toISOString();
+    const records = docs.filter(d => !already.has(d.id)).map(d => ({
+      documentId: d.id, fileLink: d.fileLink, originalFilename: libraryDocDisplayName(d) || d.originalFilename || d.title || 'Document',
+      uploadedAt: now, uploadedBy: req.session.user.name, uploadedByEmail: req.session.user.email,
+      note: requirement, fileType: null, fileSize: 0, linked: true, ...(requirement ? { requirement } : {})
+    }));
+    if (records.length) {
+      await db.collection('collegedeanrequests').updateOne({ id }, { $push: { referenceDocuments: { $each: records } }, $set: { updatedAt: now } });
+      await logActivity(db, req.session.user, 'EDIT',
+        `Linked ${records.length} Document Library file(s) to college request: ${target.title}${requirement ? ' (' + requirement + ')' : ''}`, { category: 'College Request', status: 'success' });
+    }
+    const updated = await db.collection('collegedeanrequests').findOne({ id });
+    res.json({ success: true, linked: records.length, skipped: ids.length - records.length, request: updated });
+  } catch (err) {
+    console.error('❌ College request library link error:', err);
+    res.status(500).json({ error: 'Unable to attach the documents right now. Please try again.' });
+  }
 });
 
 // One-time download reset (2026-11, Document Requests one-time-download feature): clears every recorded
@@ -4147,6 +4218,12 @@ app.post('/api/college-requests/:id/documents', requirePersonnel, announce('coll
     }
     const files = [].concat((req.files && req.files.document) || [], (req.files && req.files.documents) || []);
     const note = ((req.body && req.body.note) || '').trim().slice(0, 1000);
+    // Step-by-step submission (2026-12-02): `requirements` is a JSON array naming, for each file in order, the required
+    // document it is for; `formDone` = the Dean confirms step 1 (the Google Form) of a Re-entry Travel Form.
+    let fileRequirements = [];
+    try { fileRequirements = JSON.parse((req.body && req.body.requirements) || '[]'); } catch (_) { fileRequirements = []; }
+    if (!Array.isArray(fileRequirements)) fileRequirements = [];
+    const formDone = String((req.body && req.body.formDone) || '') === 'true';
     if (!files.length && !note) {
       return res.status(400).json({ error: 'Provide at least one file, a note, or both to submit.' });
     }
@@ -4177,6 +4254,21 @@ app.post('/api/college-requests/:id/documents', requirePersonnel, announce('coll
         files.forEach((f) => fs.unlink(f.path, () => {}));
         return res.status(400).json({ error: 'This request has already been completed — no further documents can be submitted.' });
       }
+      const reqList = target.requiredDocuments || [];
+      const reqOf = (i) => { const r = String(fileRequirements[i] || '').slice(0, 300); return reqList.includes(r) ? r : ''; };
+      // Re-entry Travel Form: every step must be done before it goes to CIRL — the Google Form (now or earlier) and a
+      // file for each required document (in this submission or an earlier one).
+      if (target.requestType === REENTRY_TYPE) {
+        const covered = new Set((target.submittedDocuments || []).map(d => d.requirement).filter(Boolean));
+        files.forEach((f, i) => { if (reqOf(i)) covered.add(reqOf(i)); });
+        const missing = reqList.filter(r => !covered.has(r));
+        if (!(formDone || target.googleFormDoneAt) || missing.length) {
+          files.forEach((f) => fs.unlink(f.path, () => {}));
+          return res.status(400).json({ error: !(formDone || target.googleFormDoneAt)
+            ? 'Step 1: fill out the Google Form and tick "I have submitted the form" first.'
+            : `Upload the remaining documents first: ${missing.join(', ')}.` });
+        }
+      }
 
       // One Document Library record (archiveToDocumentLibrary — same as the single-file path, same as
       // the reference-documents route above) per file, archived one at a time so a failure partway
@@ -4184,7 +4276,7 @@ app.post('/api/college-requests/:id/documents', requirePersonnel, announce('coll
       // only updated once, after every file in the batch has archived successfully.
       const docRecords = [];
       try {
-        for (const f of files) {
+        for (const [fi, f] of files.entries()) {
           const { documentId, fileLink } = await archiveToDocumentLibrary(f.path, f.originalname, {
             documentType: target.requestType,
             institution: actor.unit || '',
@@ -4198,7 +4290,8 @@ app.post('/api/college-requests/:id/documents', requirePersonnel, announce('coll
           docRecords.push({
             documentId, fileLink, originalFilename: f.originalname,
             uploadedAt: new Date().toISOString(), uploadedBy: actor.name, uploadedByEmail: actor.email,
-            note, fileType: f.mimetype, fileSize: f.size
+            note: reqOf(fi) || note, fileType: f.mimetype, fileSize: f.size,
+            ...(reqOf(fi) ? { requirement: reqOf(fi) } : {})
           });
         }
       } catch (archiveErr) {
@@ -4226,7 +4319,7 @@ app.post('/api/college-requests/:id/documents', requirePersonnel, announce('coll
 
       await db.collection('collegedeanrequests').updateOne({ id }, {
         $push: { submittedDocuments: { $each: docRecords }, statusHistory: historyEntry },
-        $set: { status: 'Submitted', updatedAt: now, submittedAt: now }
+        $set: { status: 'Submitted', updatedAt: now, submittedAt: now, ...(formDone && !target.googleFormDoneAt ? { googleFormDoneAt: now } : {}) }
       });
       const updated = await db.collection('collegedeanrequests').findOne({ id });
 
@@ -8467,6 +8560,92 @@ const MODULE_REPORTS = {
     };
   },
 
+  // Accreditation tab (Monitoring) — same search, Scope, Status and tile filters as the page.
+  accreditation: async (db, user, q) => {
+    const now = new Date();
+    let rows = (await db.collection('accreditations').find(q.archived === 'true' ? { archived: true } : { archived: { $ne: true } })
+      .sort({ validUntil: 1, createdAt: -1 }).toArray()).map(a => accreditationView(a, now));
+    const s = String(q.q || '').trim().toLowerCase();
+    if (s) rows = rows.filter(r => [r.body, r.program, r.unit, r.level, r.notes, r.nextStep].join(' ').toLowerCase().includes(s));
+    if (q.scope) rows = rows.filter(r => (r.scope || 'International') === q.scope);
+    if (q.status) rows = rows.filter(r => r.displayStatus === q.status);
+    const IN_PROGRESS = ['Planned', 'Applied', 'Under Assessment'];
+    const TILES = {
+      accredited: ['Accredited (valid)', r => r.displayStatus === 'Accredited' || r.displayStatus === 'Expiring Soon'],
+      progress: ['In progress', r => IN_PROGRESS.includes(r.displayStatus)],
+      expiring: ['Expiring ≤ 90 days', r => r.displayStatus === 'Expiring Soon'],
+      expired: ['Expired', r => r.displayStatus === 'Expired']
+    };
+    if (TILES[q.tile]) rows = rows.filter(TILES[q.tile][1]);
+    return {
+      title: 'Accreditation Monitoring Report', filename: 'Accreditation_Monitoring_Report',
+      filters: [['Records', q.archived === 'true' ? 'Archived' : 'Active'], ['Scope', q.scope], ['Status', q.status], ['Showing', TILES[q.tile] ? TILES[q.tile][0] : ''], ['Search', q.q]],
+      cards: [
+        { label: 'Total Accreditations', color: 'primary', count: (rr) => rr.length },
+        { label: 'Accredited (valid)', color: 'success', count: (rr) => rr.filter(x => x.status === 'Accredited' || x.status === 'Expiring Soon').length },
+        { label: 'In Progress', color: 'info', count: (rr) => rr.filter(x => IN_PROGRESS.includes(x.status)).length },
+        { label: 'Expiring / Expired', color: 'danger', count: (rr) => rr.filter(x => x.status === 'Expiring Soon' || x.status === 'Expired').length }
+      ],
+      columns: [
+        { key: 'n', label: '#', width: 22, align: 'center' },
+        { key: 'body', label: 'Accrediting Body', width: 120 },
+        { key: 'title', label: 'Program / Scope', width: 150 },
+        { key: 'unit', label: 'College / Unit', width: 90 },
+        { key: 'scope', label: 'Scope', width: 60, align: 'center' },
+        { key: 'level', label: 'Level / Result', width: 90 },
+        { key: 'status', label: 'Status', width: 70, align: 'center' },
+        { key: 'validUntil', label: 'Valid Until', width: 66, align: 'center' },
+        { key: 'daysLeft', label: 'Days Left', width: 46, align: 'center' },
+        { key: 'nextStep', label: 'Next Step', width: 120 }
+      ],
+      rows: rows.map((r, i) => ({
+        n: i + 1, body: r.body || '', title: r.program || '', unit: r.unit || '', scope: r.scope || 'International', level: r.level || '',
+        status: r.displayStatus || '', validUntil: reportDate(r.validUntil), daysLeft: r.daysLeft == null ? '' : r.daysLeft, nextStep: r.nextStep || ''
+      })),
+      wrapKeys: ['title', 'nextStep']
+    };
+  },
+
+  // College Activities tab (Monitoring) — same search, College, Type, Status and tile filters as the page.
+  activities: async (db, user, q) => {
+    let rows = (await db.collection('collegeactivities').find({ status: { $ne: 'Draft' } }).sort({ submittedAt: -1, startDate: -1 }).toArray()).map(collegeActivityView);
+    const s = String(q.q || '').trim().toLowerCase();
+    if (s) rows = rows.filter(r => [r.title, r.activityType, r.unit, r.createdBy, r.partnerInstitution, r.country].join(' ').toLowerCase().includes(s));
+    if (q.unit) rows = rows.filter(r => r.unit === q.unit);
+    if (q.atype) rows = rows.filter(r => r.activityType === q.atype);
+    if (q.status) rows = rows.filter(r => r.status === q.status);
+    rows.sort((a, b) => (a.status === 'Pending' ? 0 : 1) - (b.status === 'Pending' ? 0 : 1) || String(b.submittedAt || '').localeCompare(String(a.submittedAt || '')));
+    const dates = (a) => reportDate(a.startDate) + (a.endDate && a.endDate !== a.startDate ? ' – ' + reportDate(a.endDate) : '');
+    return {
+      title: 'College Activities Report', filename: 'College_Activities_Report',
+      filters: [['College', q.unit], ['Type', q.atype], ['Status', q.status], ['Search', q.q]],
+      cards: [
+        { label: 'Total Activities', color: 'primary', count: (rr) => rr.length },
+        { label: 'Waiting for Review', color: 'warning', count: (rr) => rr.filter(x => x.status === 'Pending').length },
+        { label: 'Returned', color: 'danger', count: (rr) => rr.filter(x => x.status === 'Returned').length },
+        { label: 'Approved', color: 'success', count: (rr) => rr.filter(x => x.status === 'Approved').length }
+      ],
+      columns: [
+        { key: 'n', label: '#', width: 22, align: 'center' },
+        { key: 'title', label: 'Activity', width: 160 },
+        { key: 'type', label: 'Type', width: 100 },
+        { key: 'unit', label: 'College', width: 100 },
+        { key: 'by', label: 'Submitted By', width: 80 },
+        { key: 'dates', label: 'Date', width: 80, align: 'center' },
+        { key: 'mode', label: 'Mode', width: 56, align: 'center' },
+        { key: 'partner', label: 'Partner Institution', width: 110 },
+        { key: 'country', label: 'Country', width: 60 },
+        { key: 'docs', label: 'Required Docs', width: 50, align: 'center' },
+        { key: 'status', label: 'Status', width: 60, align: 'center' }
+      ],
+      rows: rows.map((a, i) => ({
+        n: i + 1, title: a.title || '', type: a.activityType || '', unit: a.unit || '', by: a.createdBy || '', dates: dates(a), mode: a.mode || '',
+        partner: a.partnerInstitution || '', country: a.country || '', docs: `${a.completedCount} of ${a.requiredCount}`, status: a.status || ''
+      })),
+      wrapKeys: ['title', 'partner']
+    };
+  },
+
   // College Requests tab — same status filter and search (title, type, Dean name/college) as the page.
   cdr: async (db, user, q) => {
     const filter = {};
@@ -8498,7 +8677,7 @@ const MODULE_REPORTS = {
       rows: rows.map((r, i) => {
         const d = deansOf(r);
         return {
-          n: i + 1, title: r.title || '', type: r.requestType || '', deans: d.map(x => x.name).join(', '),
+          n: i + 1, title: r.title || '', type: (r.requestType || '') + (r.nature ? ' – ' + r.nature : ''), deans: d.map(x => x.name).join(', '),
           college: d.map(x => x.college).filter(Boolean).join(', '), deadline: reportDate(r.deadline), created: reportDate(r.createdAt), status: r.status || ''
         };
       }),
@@ -8512,7 +8691,7 @@ app.get('/api/reports/module/:kind/:format', requireStaffAccess, async (req, res
   const format = req.params.format;
   if (!build || !['pdf', 'excel', 'preview'].includes(format)) return res.status(404).json({ error: 'Unknown report.' });
   const q = {};
-  for (const k of ['folder', 'type', 'tag', 'search', 'acknowledgedOnly', 'status', 'q']) {
+  for (const k of ['folder', 'type', 'tag', 'search', 'acknowledgedOnly', 'status', 'q', 'scope', 'tile', 'unit', 'atype', 'archived']) {
     const v = safeQueryString(req.query[k]);
     if (v) q[k] = v.slice(0, 200);
   }
@@ -11621,6 +11800,11 @@ const SELF_UPLOAD_ONLY_ROLES = ['Auth. Personnel', 'potential_partner'];
 // the attribution bug is fixed, without granting access to any OTHER
 // request's documents.
 async function isOwnerOfLinkedRequest(db, doc, email) {
+  // Browse Document Library (2026-12-02): a library document CIRL attached to a college request as a reference
+  // document belongs to that request's assigned Dean(s) too, wherever it was first uploaded.
+  if (doc && doc.id != null && await db.collection('collegedeanrequests').findOne({
+    'referenceDocuments.documentId': doc.id, $or: [{ assignedDeanEmail: email }, { 'assignedDeans.email': email }]
+  }, { projection: { _id: 1 } })) return true;
   if (!doc || doc.requestId == null || !doc.requestType) return false;
   if (doc.requestType === 'document') {
     const target = await db.collection('documentrequests').findOne({ id: doc.requestId });
@@ -11692,8 +11876,12 @@ app.get('/uploads/documents/:filename', requireFileAccess, async (req, res) => {
     // link sitting in the page, a background prefetch, or a retried request with no fresh token can never
     // reach this far.
     let deanDownloadGate = null;
-    if (doc && doc.requestType === 'college-request' && req.session.user.role === 'Auth. Personnel') {
-      const cdr = await db.collection('collegedeanrequests').findOne({ id: doc.requestId });
+    if (doc && req.session.user.role === 'Auth. Personnel') {
+      // The request this file is a reference document on — where it was uploaded, or (linked from the library) any
+      // request assigned to this Dean that lists it.
+      const deanEmail = req.session.user.email;
+      const cdr = (doc.requestType === 'college-request' ? await db.collection('collegedeanrequests').findOne({ id: doc.requestId, 'referenceDocuments.documentId': doc.id }) : null)
+        || await db.collection('collegedeanrequests').findOne({ 'referenceDocuments.documentId': doc.id, $or: [{ assignedDeanEmail: deanEmail }, { 'assignedDeans.email': deanEmail }] }, { sort: { id: -1 } });
       const refDoc = cdr && (cdr.referenceDocuments || []).find((r) => r.documentId === doc.id);
       if (refDoc) {
         const email = req.session.user.email;
@@ -12590,6 +12778,31 @@ app.patch('/api/accreditations/:id', requireStaffAccess, async (req, res) => {
     res.json({ success: true, accreditation: accreditationView({ ...existing, ...patch }) });
   } catch (err) {
     console.error('❌ Accreditation update error:', err);
+    res.status(500).json({ error: 'Unable to update the accreditation right now. Please try again.' });
+  }
+});
+
+// Archive / restore (2026-12-02) — the table's actions are Edit and Archive. An archived record is kept (nothing is
+// deleted) but leaves the active list, the tiles, the Dashboard card and reports; "Show archived" brings it back to
+// view, where it can be restored. Body: { archived: true | false }.
+app.patch('/api/accreditations/:id/archive', requireStaffAccess, async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (!Number.isInteger(id)) return res.status(400).json({ error: 'Invalid accreditation id.' });
+  const archived = req.body && req.body.archived === true;
+  try {
+    const db = getDb();
+    const existing = await db.collection('accreditations').findOne({ id });
+    if (!existing) return res.status(404).json({ error: 'Accreditation not found.' });
+    const now = new Date().toISOString();
+    const patch = archived
+      ? { archived: true, archivedAt: now, archivedBy: req.session.user.name, updatedAt: now }
+      : { archived: false, restoredAt: now, restoredBy: req.session.user.name, updatedAt: now };
+    await db.collection('accreditations').updateOne({ id }, { $set: patch });
+    await logActivity(db, req.session.user, archived ? 'ARCHIVE' : 'RESTORE',
+      `Accreditation ${archived ? 'archived' : 'restored'}: ${existing.body} — ${existing.program}`, { category: 'Accreditation', status: 'success' });
+    res.json({ success: true, accreditation: accreditationView({ ...existing, ...patch }) });
+  } catch (err) {
+    console.error('❌ Accreditation archive error:', err);
     res.status(500).json({ error: 'Unable to update the accreditation right now. Please try again.' });
   }
 });

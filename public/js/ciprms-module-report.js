@@ -22,7 +22,11 @@
     'Rejected': 'bg-danger-subtle text-danger', 'Withdrawn': 'bg-secondary-subtle text-secondary', 'Received': 'bg-warning-subtle text-warning',
     'Preparing': 'bg-info-subtle text-info', 'Awaiting for Approval': 'bg-primary-subtle text-primary', 'Release': 'bg-release-subtle text-release',
     'Completed': 'bg-completed-subtle text-completed', 'Submitted': 'bg-info-subtle text-info', 'Returned for Revision': 'bg-danger-subtle text-danger',
-    'Active': 'bg-success-subtle text-success', 'Needs Review': 'bg-warning-subtle text-warning', 'Archived': 'bg-secondary-subtle text-secondary'
+    'Active': 'bg-success-subtle text-success', 'Needs Review': 'bg-warning-subtle text-warning', 'Archived': 'bg-secondary-subtle text-secondary',
+    // Accreditation + College Activities (2026-12-02)
+    'Accredited': 'bg-success-subtle text-success', 'Expiring Soon': 'bg-expiring-solid', 'Expired': 'bg-danger text-white',
+    'Planned': 'bg-light text-muted border', 'Applied': 'bg-info-subtle text-info', 'Under Assessment': 'bg-primary-subtle text-primary',
+    'Not Granted': 'bg-danger-subtle text-danger', 'Returned': 'bg-danger-subtle text-danger'
   };
 
   function render(data) {

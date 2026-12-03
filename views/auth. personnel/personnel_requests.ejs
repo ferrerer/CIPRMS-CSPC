@@ -564,6 +564,14 @@
         .drd-label { font-size: .6875rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em;
           color: var(--vz-secondary-color, #878a99); margin-bottom: .25rem; }
         .drd-value { font-weight: 500; }
+        /* Required Documents checklist (2026-12-02) — same look as the activity checklist; each item shows the
+           reference file(s) CIRL attached, with Download. */
+        .cdrq-slot { border: 1px solid var(--vz-border-color, #e9ebec); border-radius: .5rem; padding: .6rem .8rem; margin-bottom: .5rem; }
+        .cdrq-slot.done { border-color: rgba(10, 179, 156, .45); background: rgba(10, 179, 156, .04); }
+        .cdrq-slot-head { display: flex; align-items: center; gap: .6rem; }
+        .cdrq-slot-head .lbl { flex: 1 1 auto; min-width: 0; font-weight: 500; font-size: .8125rem; }
+        .cdrq-file { display: flex; align-items: center; gap: .5rem; font-size: .8rem; padding: .35rem 0 0 1.75rem; min-width: 0; }
+        .cdrq-file .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1 1 auto; }
         .drd-section { font-size: .75rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em;
           color: var(--vz-primary, #405189); border-bottom: 1px solid var(--vz-border-color, #e9ebec);
           padding-bottom: .35rem; margin: 1.1rem 0 .75rem; }
@@ -886,7 +894,7 @@
         body.innerHTML = rows.map(function (r) {
             return '<tr>' +
                 '<td><strong>' + escapeHtml(r.title) + '</strong></td>' +
-                '<td>' + escapeHtml(r.requestType) + '</td>' +
+                '<td>' + escapeHtml(r.requestType) + (r.nature ? '<div class="text-muted fs-12">' + escapeHtml(r.nature) + '</div>' : '') + '</td>' +
                 '<td>' + (r.deadline ? cdrFmtDate(r.deadline) : '<span class="text-muted">—</span>') + '</td>' +
                 '<td>' + cdrBadge(r.status) + '</td>' +
                 '<td class="text-end"><button class="btn btn-sm btn-soft-primary" onclick="cdrOpenDetail(' + r.id + ')"><i class="ri-eye-line"></i> View</button></td>' +
@@ -1072,11 +1080,152 @@
             });
     }
 
+    // Required Documents checklist (2026-12-02): the same list CIRL built, each item with the reference file(s) CIRL
+    // attached to it and a Download button (still one download per file — see cdrDownloadReference above).
+    function cdrqDeanChecklistHtml(r) {
+        var refs = r.referenceDocuments || [], req = r.requiredDocuments || [];
+        var fileHtml = function (d) {
+            var ctl = !d.fileLink ? ''
+                : d.youAlreadyDownloaded ? '<button class="btn btn-sm btn-soft-secondary text-nowrap" disabled><i class="ri-checkbox-circle-line me-1"></i>Downloaded ' + cdrFmtDate(d.yourDownloadedAt) + '</button>'
+                : '<button class="btn btn-sm btn-soft-primary text-nowrap" onclick="cdrDownloadReference(this, ' + r.id + ', ' + d.documentId + ')"><i class="ri-download-2-line me-1"></i>Download</button>';
+            return '<div class="cdrq-file"><i class="ri-file-text-line text-muted"></i><span class="name" title="' + escapeHtml(d.originalFilename || '') + '">' + escapeHtml(d.originalFilename || 'Attachment') + '</span>' + ctl + '</div>';
+        };
+        var slot = function (label, files, optional) {
+            var has = files.length > 0;
+            return '<div class="cdrq-slot' + (has ? ' done' : '') + '"><div class="cdrq-slot-head">' +
+                '<i class="fs-16 ' + (has ? 'ri-file-download-line text-success' : optional ? 'ri-attachment-2 text-muted' : 'ri-checkbox-blank-circle-line text-muted') + '"></i>' +
+                '<span class="lbl">' + escapeHtml(label) + (optional ? ' <span class="text-muted fw-normal fs-12">(from CIRL)</span>' : '') + '</span>' +
+                (has ? '' : '<span class="fs-12 text-muted text-nowrap">No file from CIRL</span>') +
+                '</div>' + files.map(fileHtml).join('') + '</div>';
+        };
+        var tagged = function (n) { return refs.filter(function (d) { return d.requirement === n; }); };
+        var other = refs.filter(function (d) { return !d.requirement || req.indexOf(d.requirement) === -1; });
+        var withFile = req.filter(function (n) { return tagged(n).length; }).length;
+        return '<div class="drd-section d-flex justify-content-between"><span>Required Documents' + (r.nature ? ' <span class="text-muted fw-normal" style="text-transform:none;letter-spacing:0">· ' + escapeHtml(r.nature) + '</span>' : '') + '</span>' +
+                '<span class="text-muted fw-normal" style="text-transform:none;letter-spacing:0">' + (req.length ? withFile + ' of ' + req.length + ' with a file to download' : '') + '</span></div>' +
+            (req.length ? req.map(function (n) { return slot(n, tagged(n), false); }).join('') : '<p class="text-muted fs-13 mb-2">No required documents were listed.</p>') +
+            (other.length ? slot('Other reference documents', other, true) : '') +
+            (refs.some(function (d) { return d.fileLink; }) ? '<div class="fs-12 text-muted mb-1"><i class="ri-information-line me-1"></i>Each file can be downloaded once. Contact CIRL for another copy.</div>' : '');
+    }
+
+    // ── Re-entry Travel Form (2026-12-02): five steps — 1) fill out CIRL's Google Form, 2–5) upload each required
+    // document — in the same checklist look as an activity, then Submit to CIRL once every step is done. Any file CIRL
+    // attached to a step can be downloaded from that step.
+    var CDRQ_DEAN = { id: null, files: {}, formDone: false, key: null };
+    function cdrqReentryHtml(r, canSubmit) {
+        var req = r.requiredDocuments || [], refs = r.referenceDocuments || [], subs = r.submittedDocuments || [];
+        var formDone = !!r.googleFormDoneAt || CDRQ_DEAN.formDone;
+        var stepHead = function (n, label, done, action) {
+            return '<div class="cdrq-slot-head"><i class="fs-16 ' + (done ? 'ri-checkbox-circle-fill text-success' : 'ri-checkbox-blank-circle-line text-muted') + '"></i>' +
+                '<span class="badge bg-primary-subtle text-primary flex-shrink-0">Step ' + n + '</span><span class="lbl">' + escapeHtml(label) + '</span>' + (action || '') + '</div>';
+        };
+        var refRow = function (d) {
+            var ctl = d.youAlreadyDownloaded ? '<button class="btn btn-sm btn-soft-secondary text-nowrap" disabled><i class="ri-checkbox-circle-line me-1"></i>Downloaded ' + cdrFmtDate(d.yourDownloadedAt) + '</button>'
+                : '<button class="btn btn-sm btn-soft-info text-nowrap" onclick="cdrDownloadReference(this, ' + r.id + ', ' + d.documentId + ')"><i class="ri-download-2-line me-1"></i>Download</button>';
+            return '<div class="cdrq-file"><i class="ri-file-download-line text-info"></i><span class="name" title="' + escapeHtml(d.originalFilename || '') + '">From CIRL: ' + escapeHtml(d.originalFilename || 'Attachment') + '</span>' + ctl + '</div>';
+        };
+        var sentRow = function (d) {
+            return '<div class="cdrq-file"><i class="ri-file-text-line text-success"></i><a class="name" href="' + escapeHtml(d.fileLink || '#') + '" target="_blank" rel="noopener">' + escapeHtml(d.originalFilename || 'File') + '</a>' +
+                '<span class="text-muted ms-auto text-nowrap fs-12">Sent ' + cdrFmtDate(d.uploadedAt) + '</span></div>';
+        };
+        var stagedRow = function (key) {
+            return function (f, i) {
+                return '<div class="cdrq-file"><i class="ri-file-text-line text-muted"></i><span class="name" title="' + escapeHtml(f.name) + '">' + escapeHtml(f.name) + '</span>' +
+                    '<span class="text-muted ms-auto text-nowrap fs-12">' + cdrFmtFileSize(f.size) + '</span>' +
+                    '<button type="button" class="btn btn-sm btn-link text-danger p-0 ms-1" title="Remove" onclick="cdrqDeanRemove(' + i + ', ' + JSON.stringify(key).replace(/&/g, '&amp;').replace(/"/g, '&quot;') + ')"><i class="ri-close-circle-line fs-16"></i></button></div>';
+            };
+        };
+        // Step 1 — the Google Form
+        var html = '<div class="drd-section d-flex justify-content-between"><span>Steps to Complete</span><span class="text-muted fw-normal" style="text-transform:none;letter-spacing:0" id="cdrq-dean-count"></span></div>' +
+            '<div class="cdrq-slot' + (formDone ? ' done' : '') + '">' +
+                stepHead(1, 'Fill out the Re-entry Google Form', formDone,
+                    r.googleFormUrl ? '<a class="btn btn-sm btn-soft-primary text-nowrap" href="' + escapeHtml(r.googleFormUrl) + '" target="_blank" rel="noopener"><i class="ri-external-link-line me-1"></i>Open form</a>' : '') +
+                '<div class="form-check ms-4 mt-2 fs-13">' +
+                    '<input class="form-check-input" type="checkbox" id="cdrq-form-done"' + (formDone ? ' checked' : '') + (r.googleFormDoneAt || !canSubmit ? ' disabled' : '') + ' onchange="cdrqDeanFormDone(this.checked)">' +
+                    '<label class="form-check-label" for="cdrq-form-done">I have submitted the Google Form' + (r.googleFormDoneAt ? ' <span class="text-muted">(' + cdrFmtDate(r.googleFormDoneAt) + ')</span>' : '') + '</label>' +
+                '</div>' +
+            '</div>';
+        // Steps 2–5 — one per required document
+        html += req.map(function (name, i) {
+            var mine = subs.filter(function (d) { return d.requirement === name; });
+            var staged = CDRQ_DEAN.files[name] || [];
+            var done = mine.length > 0 || staged.length > 0;
+            return '<div class="cdrq-slot' + (done ? ' done' : '') + '">' +
+                stepHead(i + 2, name, done, canSubmit ? '<button type="button" class="btn btn-sm btn-soft-primary text-nowrap" onclick="cdrqDeanPick(' + JSON.stringify(name).replace(/&/g, '&amp;').replace(/"/g, '&quot;') + ')"><i class="ri-upload-2-line me-1"></i>' + (done ? 'Add file' : 'Upload') + '</button>' : '') +
+                refs.filter(function (d) { return d.requirement === name && d.fileLink; }).map(refRow).join('') +
+                mine.map(sentRow).join('') + staged.map(stagedRow(name)).join('') +
+            '</div>';
+        }).join('');
+        // Files CIRL attached without a step
+        var otherRefs = refs.filter(function (d) { return d.fileLink && (!d.requirement || req.indexOf(d.requirement) === -1); });
+        if (otherRefs.length) html += '<div class="cdrq-slot"><div class="cdrq-slot-head"><i class="fs-16 ri-attachment-2 text-muted"></i><span class="lbl">Other reference documents <span class="text-muted fw-normal fs-12">(from CIRL)</span></span></div>' + otherRefs.map(refRow).join('') + '</div>';
+        html += '<div class="fs-12 text-muted mb-2"><i class="ri-file-info-line me-1"></i>PDF, JPG, PNG or DOCX, up to 10 MB per file. Files from CIRL can each be downloaded once.</div>' +
+            '<input type="file" id="cdrq-dean-file" class="d-none" multiple accept=".pdf,.jpg,.jpeg,.png,.docx" onchange="cdrqDeanFiles(this)">';
+        if (canSubmit) {
+            html += '<div class="d-flex justify-content-end"><button type="button" class="btn btn-success" id="cdrq-dean-submit" onclick="cdrqDeanSubmit(' + r.id + ', this)">' +
+                '<i class="ri-send-plane-line me-1"></i>' + (r.status === 'Returned for Revision' ? 'Resubmit to CIRL' : 'Submit to CIRL') + '</button></div>';
+        }
+        return html;
+    }
+    // Every step done? (form ticked + each document sent before or staged now)
+    function cdrqDeanState(r) {
+        var req = r.requiredDocuments || [], subs = r.submittedDocuments || [];
+        var docsDone = req.filter(function (n) { return subs.some(function (d) { return d.requirement === n; }) || (CDRQ_DEAN.files[n] || []).length; }).length;
+        var formDone = !!r.googleFormDoneAt || CDRQ_DEAN.formDone;
+        return { done: docsDone + (formDone ? 1 : 0), total: req.length + 1, ready: formDone && docsDone === req.length,
+            staged: Object.keys(CDRQ_DEAN.files).reduce(function (n, k) { return n + CDRQ_DEAN.files[k].length; }, 0) };
+    }
+    function cdrqDeanRefresh() {
+        var r = cdrCurrentDetail; if (!r) return;
+        var wrap = document.getElementById('cdrq-dean-wrap');
+        if (wrap) wrap.innerHTML = cdrqReentryHtml(r, r.status === 'Pending' || r.status === 'Returned for Revision');
+        var st = cdrqDeanState(r), btn = document.getElementById('cdrq-dean-submit');
+        var cnt = document.getElementById('cdrq-dean-count'); if (cnt) cnt.textContent = st.done + ' of ' + st.total + ' steps done';
+        if (btn) { btn.disabled = !st.ready; btn.title = st.ready ? '' : 'Finish every step first'; }
+    }
+    function cdrqDeanFormDone(on) { CDRQ_DEAN.formDone = !!on; cdrqDeanRefresh(); }
+    function cdrqDeanPick(key) { CDRQ_DEAN.key = key; var f = document.getElementById('cdrq-dean-file'); f.value = ''; f.click(); }
+    function cdrqDeanFiles(input) {
+        var ok = /\.(pdf|jpe?g|png|docx)$/i;
+        Array.prototype.slice.call(input.files || []).forEach(function (f) {
+            if (!ok.test(f.name)) { showToast('<i class="ri-error-warning-line me-2"></i> "' + escapeHtml(f.name) + '" is not a PDF, JPG, PNG or DOCX file.', '#f06548'); return; }
+            if (f.size > 10 * 1024 * 1024) { showToast('<i class="ri-error-warning-line me-2"></i> "' + escapeHtml(f.name) + '" is larger than 10 MB.', '#f06548'); return; }
+            (CDRQ_DEAN.files[CDRQ_DEAN.key] = CDRQ_DEAN.files[CDRQ_DEAN.key] || []).push(f);
+        });
+        cdrqDeanRefresh();
+    }
+    function cdrqDeanRemove(i, key) { if (CDRQ_DEAN.files[key]) { CDRQ_DEAN.files[key].splice(i, 1); cdrqDeanRefresh(); } }
+    function cdrqDeanSubmit(id, btn) {
+        var r = cdrCurrentDetail, st = cdrqDeanState(r);
+        if (!st.ready) { showToast('<i class="ri-error-warning-line me-2"></i> Finish every step first.', '#f7b84b'); return; }
+        var fd = new FormData(), reqs = [];
+        Object.keys(CDRQ_DEAN.files).forEach(function (k) { CDRQ_DEAN.files[k].forEach(function (f) { fd.append('documents', f); reqs.push(k); }); });
+        fd.append('requirements', JSON.stringify(reqs));
+        fd.append('formDone', CDRQ_DEAN.formDone || r.googleFormDoneAt ? 'true' : 'false');
+        fd.append('note', 'Re-entry Travel Form — all steps completed');
+        var orig = btn.innerHTML;
+        btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Submitting…';
+        fetch('/api/college-requests/' + id + '/documents', { method: 'POST', body: fd, headers: { 'X-Requested-With': 'ciprms' } })
+            .then(function (x) { return x.json().then(function (b) { return { ok: x.ok, body: b }; }); })
+            .then(function (res) {
+                btn.disabled = false; btn.innerHTML = orig;
+                if (!res.ok) { showToast('<i class="ri-error-warning-line me-2"></i> ' + (res.body.error || 'Submission failed.'), '#f06548'); return; }
+                CDRQ_DEAN = { id: null, files: {}, formDone: false, key: null };
+                showToast('<i class="ri-checkbox-circle-line me-2"></i> Re-entry Travel Form sent to CIRL.', '#15803d');
+                bootstrap.Modal.getInstance(document.getElementById('cdr-detail-modal')).hide();
+                cdrLoadList();
+            })
+            .catch(function () { btn.disabled = false; btn.innerHTML = orig; showToast('<i class="ri-error-warning-line me-2"></i> Network error during submission.', '#f06548'); });
+    }
+    window.cdrqDeanFormDone = cdrqDeanFormDone; window.cdrqDeanPick = cdrqDeanPick; window.cdrqDeanFiles = cdrqDeanFiles;
+    window.cdrqDeanRemove = cdrqDeanRemove; window.cdrqDeanSubmit = cdrqDeanSubmit;
+
     function cdrOpenDetail(id) {
         fetch('/api/college-requests/' + id, { headers: { 'X-Requested-With': 'ciprms' } })
             .then(function (r) { return r.json(); })
             .then(function (r) {
                 cdrCurrentDetail = r;
+                if (CDRQ_DEAN.id !== r.id) CDRQ_DEAN = { id: r.id, files: {}, formDone: false, key: null };
                 var canSubmit = r.status === 'Pending' || r.status === 'Returned for Revision';
                 var required = (r.requiredDocuments || []).map(function (d) { return '<span class="cdr-doc-chip">' + escapeHtml(d) + '</span>'; }).join('') || '<span class="text-muted">None specified</span>';
                 document.getElementById('cdr-d-title').innerHTML = '<i class="ri-award-line me-2 text-primary"></i>College Request <span class="text-muted fw-normal fs-14 ms-1">#' + r.id + '</span>';
@@ -1102,12 +1251,10 @@
                         '<div class="col-sm-6"><div class="drd-label">Instructions</div><div class="drd-box">' + (r.instructions ? escapeHtml(r.instructions) : '<span class="text-muted">—</span>') + '</div></div>' +
                         '<div class="col-sm-6"><div class="drd-label">Description</div><div class="drd-box">' + (r.description ? escapeHtml(r.description) : '<span class="text-muted">—</span>') + '</div></div>' +
                     '</div>' +
-                    '<div class="drd-section">Required Documents</div><div>' + required + '</div>' +
-                    '<div class="drd-section">Reference Documents <span class="text-muted fw-normal">' + (refCount ? '(' + refCount + ')' : '') + ' · provided by ' + escapeHtml(r.createdBy || 'CIRL') + '</span></div>' +
-                        cdrDocListHtml(r.referenceDocuments, 'No reference documents were attached.', true, r.id) +
+                    (r.requestType === 'Re-entry Travel Form' ? '<div id="cdrq-dean-wrap">' + cdrqReentryHtml(r, canSubmit) + '</div>' : cdrqDeanChecklistHtml(r)) +
                     '<div class="drd-section">Your Submissions <span class="text-muted fw-normal">' + (subCount ? '(' + subCount + ')' : '') + '</span></div>' +
                         cdrDocListHtml(r.submittedDocuments, 'You have not submitted anything yet.', false) +
-                    (canSubmit ? (
+                    (canSubmit && r.requestType !== 'Re-entry Travel Form' ? (
                         '<div class="drd-section">' + (isResubmit ? 'Resubmit' : 'Submit') + ' Documents</div>' +
                         '<input type="file" id="cdr-sub-file" class="d-none" accept=".pdf,.jpg,.jpeg,.png,.docx" multiple>' +
                         '<button type="button" class="btn btn-sm btn-soft-primary mb-2" id="cdr-sub-pick-btn"><i class="ri-attachment-2 me-1"></i>Select Files</button>' +
@@ -1127,6 +1274,7 @@
                     pickInput.addEventListener('change', cdrOnFilesPicked);
                 }
                 cdrRenderFileList();
+                if (r.requestType === 'Re-entry Travel Form') cdrqDeanRefresh();
 
                 bootstrap.Modal.getOrCreateInstance(document.getElementById('cdr-detail-modal')).show();
             })

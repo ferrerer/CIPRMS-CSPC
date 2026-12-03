@@ -574,13 +574,13 @@
             <!-- Document Meta Header Pill -->
             <div class="card border border-primary-subtle bg-light-subtle mb-3 p-3 shadow-none">
                 <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
-                    <div class="d-flex align-items-center gap-2 text-truncate me-2">
+                    <div class="d-flex align-items-center gap-2 text-truncate me-2" style="min-width:0;flex:1 1 0;">
                         <div class="avatar-xs flex-shrink-0">
                             <span class="avatar-title rounded bg-primary-subtle text-primary fs-4">
                                 <i class="ri-file-text-line"></i>
                             </span>
                         </div>
-                        <div class="text-truncate">
+                        <div class="text-truncate" style="min-width:0;">
                             <div class="fw-semibold text-dark fs-14 text-truncate" id="res-file-name">Uploaded Document</div>
                             <div class="fs-12 text-muted" id="res-file-meta">Saved to Document Library</div>
                         </div>
@@ -592,14 +592,14 @@
             </div>
 
             <!-- Duplicate Warning Alert Box -->
-            <div id="duplicate-warning-box" class="alert alert-warning border border-warning-subtle shadow-sm mb-3" style="display:none;">
+            <div id="duplicate-warning-box" class="alert alert-warning border border-warning-subtle shadow-sm mb-3" style="display:none;overflow:hidden;">
                 <div class="d-flex align-items-start gap-2">
                     <i class="ri-alert-fill fs-3 text-warning flex-shrink-0 mt-1"></i>
-                    <div class="flex-grow-1">
+                    <div class="flex-grow-1" style="min-width:0;">
                         <h6 class="alert-heading text-warning-emphasis fw-bold fs-15 mb-1" id="duplicate-warning-heading">Possible Duplicate Detected</h6>
                         <p class="fs-13 text-muted mb-2">Review the matching record(s) below before deciding:</p>
 
-                        <div class="duplicate-matches-list mb-3" id="duplicate-matches-container" style="max-height: 240px; overflow-y: auto;"></div>
+                        <div class="duplicate-matches-list mb-3" id="duplicate-matches-container" style="max-height: 240px; overflow-y: auto; overflow-x: hidden;"></div>
 
                         <div class="d-flex flex-wrap gap-2 align-items-center">
                             <button type="button" class="btn btn-warning btn-sm fs-13" id="btn-continue-duplicate" onclick="acknowledgeDuplicateAndContinue()">
@@ -1652,19 +1652,21 @@
             dupContainer.innerHTML = dup.matches.map(function (m) {
                 return `
                     <div class="card mb-2 border border-warning-subtle duplicate-match-card">
-                        <div class="card-body p-2 d-flex align-items-center justify-content-between flex-wrap gap-2">
-                            <div class="text-truncate" style="max-width: 72%;">
-                                <div class="fw-semibold text-truncate">
+                        <div class="card-body p-2 d-flex align-items-center gap-2">
+                            <div class="flex-grow-1" style="min-width:0;">
+                                <div class="fw-semibold text-truncate" title="${escHtml(m.title || 'Untitled Document')}">
                                     <span class="badge bg-primary-subtle text-primary me-1">${escHtml(m.type || 'Document')}</span>
                                     ${escHtml(m.title || 'Untitled Document')}
                                 </div>
                                 <div class="fs-12 text-muted text-truncate mt-1">
                                     <span><i class="ri-building-line me-1"></i>${escHtml(m.institution || '—')}</span> ·
-                                    <span><i class="ri-calendar-line me-1"></i>${escHtml(m.validity || '—')}</span> ·
-                                    <span class="text-warning fw-medium"><i class="ri-information-line me-1"></i>${escHtml(m.reason || 'Match')}</span>
+                                    <span><i class="ri-calendar-line me-1"></i>${escHtml(m.validity || '—')}</span>
+                                </div>
+                                <div class="fs-12 text-warning fw-medium mt-1" style="white-space:normal;word-break:break-word;">
+                                    <i class="ri-information-line me-1"></i>${escHtml(m.reason || 'Match')}
                                 </div>
                             </div>
-                            <div>
+                            <div class="flex-shrink-0">
                                 <a href="${escHtml(m.fileLink || '#')}" target="_blank" rel="noopener" class="btn btn-sm btn-soft-primary" title="Preview Existing Document">
                                     <i class="ri-eye-line me-1"></i>Compare / Preview
                                 </a>
