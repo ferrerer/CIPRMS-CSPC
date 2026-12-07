@@ -1543,8 +1543,7 @@
                         '<button type="button" class="btn btn-sm btn-link text-danger p-0 ms-1" title="Remove" onclick="caRemovePending(\'' + f.key + '\', ' + f.index + ')"><i class="ri-close-circle-line fs-16"></i></button></div>';
                 }
                 return '<div class="ca-file"><i class="ri-file-text-line text-muted"></i><a href="' + caEsc(f.fileLink) + '" target="_blank" rel="noopener" title="' + caEsc(f.originalFilename) + '">' + caEsc(f.originalFilename) + '</a>' +
-                    '<span class="text-muted ms-auto text-nowrap">' + caFmt(f.uploadedAt) + '</span>' +
-                    (a && edit ? '<button type="button" class="btn btn-sm btn-link text-danger p-0 ms-1" title="Remove" onclick="caRemoveFile(' + f.documentId + ', this)"><i class="ri-close-circle-line fs-16"></i></button>' : '') + '</div>';
+                    (a && edit ? '<button type="button" class="btn btn-sm btn-link text-danger p-0 ms-auto" title="Remove" onclick="caRemoveFile(' + f.documentId + ', this)"><i class="ri-close-circle-line fs-16"></i></button>' : '') + '</div>';
             }).join('');
             return '<div class="ca-slot' + (has ? ' done' : '') + '"><div class="ca-slot-head">' +
                 '<i class="ca-slot-ico ' + (has ? 'ri-checkbox-circle-fill text-success' : optional ? 'ri-attachment-2 text-muted' : 'ri-checkbox-blank-circle-line text-muted') + '"></i>' +

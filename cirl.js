@@ -24,7 +24,7 @@ const ExcelJS = require('exceljs');
 const GoogleStrategy = require('passport-google-oauth20').Strategy;
 const { connectDB, getDb, insertWithNextId, insertManyWithNextId, isConnected: isDbConnected, getClientPromise } = require('./db');
 const ocrRoutes = require('./routes/ocrRoutes');
-const { updateDocument, archiveToDocumentLibrary, archiveRequestRecordToLibrary, supersedePreviousRequestDocuments, findPossibleDuplicates, scopeDuplicateMatchesForViewer, EXT_MIME_TYPES } = require('./services/documentLibraryService');
+const { saveDbCopy, openDbCopy, updateDocument, archiveToDocumentLibrary, archiveRequestRecordToLibrary, supersedePreviousRequestDocuments, findPossibleDuplicates, scopeDuplicateMatchesForViewer, EXT_MIME_TYPES } = require('./services/documentLibraryService');
 const pendingUploadService = require('./services/pendingUploadService');
 const signatureService = require('./services/signatureService');
 const documentStorageService = require('./services/documentStorageService');
@@ -11181,6 +11181,9 @@ app.get('/api/google-docs/status', requireAdmin, async (req, res) => {
 app.get('/api/system-status', requireAuth, async (req, res) => {
   try {
     const status = await systemStatusService.getSystemStatus();
+    // Only Administrators see which optional services are down (Google Docs, email, AI…) — other roles still
+    // get coreAvailable, so the "database is not responding" notice keeps working for everyone (2026-12-07).
+    if (req.session.user.role !== 'Administrator') status.services = [];
     res.json(status);
   } catch (err) {
     // The status check itself failing is not the same claim as "CIPRMS is down" — report that the check
@@ -11899,8 +11902,13 @@ app.get('/uploads/documents/:filename', requireFileAccess, async (req, res) => {
     // doc-viewer's own <iframe>/<img> preview still relies on — UNLESS deanDownloadGate is set, in which
     // case inline preview must never be possible at all (see above), so attachment is forced regardless
     // of extension.
-    if (path.extname(filename).toLowerCase() === '.docx' || deanDownloadGate) {
-      res.set('Content-Disposition', `attachment; filename="${filename}"`);
+    // ?download=1 (2026-12-07): a Download button asks for a real download (images included, which a browser
+    // would otherwise just open) saved under the name the file had when it was uploaded, not the stored name.
+    const wantsDownload = req.query.download === '1';
+    if (path.extname(filename).toLowerCase() === '.docx' || deanDownloadGate || wantsDownload) {
+      const niceName = path.basename(String((doc && doc.originalFilename) || filename)).replace(/[\r\n"]/g, '') || filename;
+      const asciiName = niceName.replace(/[^\x20-\x7e]/g, '_');
+      res.set('Content-Disposition', `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(niceName)}`);
     }
     // 'finish' (not sendFile's own callback, not the stream's 'end') is what actually distinguishes a
     // complete transfer from an aborted one: Node only emits it once the ENTIRE response has been
@@ -11913,6 +11921,16 @@ app.get('/uploads/documents/:filename', requireFileAccess, async (req, res) => {
     if (deanDownloadGate) {
       res.on('finish', () => { if (!deanDownloadFailed) recordDeanDownload(); });
     }
+    // Database backup copy (2026-12-07, see saveDbCopy in documentLibraryService): used when the local file is
+    // gone (Render redeploy, or uploaded on another server) or Google Drive can't be read. Returns true when sent.
+    const sendDbCopy = async () => {
+      const dbStream = await openDbCopy(db, filename).catch(() => null);
+      if (!dbStream) return false;
+      res.set('Content-Type', EXT_MIME_TYPES[path.extname(filename).toLowerCase()] || 'application/octet-stream');
+      dbStream.on('error', () => { deanDownloadFailed = true; if (!res.headersSent) res.status(404).send('Not found'); });
+      dbStream.pipe(res);
+      return true;
+    };
     if (doc && doc.driveFileId) {
       try {
         const stream = await documentStorageService.downloadDocument(db, doc.driveFileId);
@@ -11929,14 +11947,17 @@ app.get('/uploads/documents/:filename', requireFileAccess, async (req, res) => {
         });
         stream.pipe(res);
       } catch (err) {
-        deanDownloadFailed = true;
         console.error('❌ Document Library: Drive download failed:', documentStorageService.describeGoogleError(err));
+        if (await sendDbCopy()) return;
+        deanDownloadFailed = true;
         const { httpStatus, publicMessage } = documentStorageService.classifyGoogleError(err);
         res.status(httpStatus).send(publicMessage);
       }
       return;
     }
-    res.sendFile(path.join(__dirname, 'uploads', 'documents', filename), (err) => {
+    const localFile = path.join(__dirname, 'uploads', 'documents', filename);
+    if (!fs.existsSync(localFile) && await sendDbCopy()) return;
+    res.sendFile(localFile, (err) => {
       if (err) { deanDownloadFailed = true; if (!res.headersSent) res.status(404).send('Not found'); }
     });
   } catch (err) {
@@ -14237,6 +14258,10 @@ if (require.main === module) {
       : '⚠️  Email notifications NOT configured — set RESEND_API_KEY and MAIL_USER to enable e-mail delivery (see .env.example).');
     console.log(require('./services/aiExtractionService').statusLine());
     await migrateLegacyPartnerAvatars().catch(err => console.error('⚠️  Partner avatar migration skipped:', err.message));
+    // Database backup copies for documents that only exist on this server's disk (see saveDbCopy).
+    require('./services/documentLibraryService').backfillDbCopies(getDb())
+      .then((n) => { if (n) console.log(`✓ Document Library: saved ${n} local-only file(s) to the database backup.`); })
+      .catch((err) => console.error('⚠️  Document Library backup copy skipped:', err.message));
     await runLifecycleCheck(); // catch up immediately on startup, don't wait for the first interval tick
     setInterval(runLifecycleCheck, LIFECYCLE_CHECK_INTERVAL_MS);
     try {

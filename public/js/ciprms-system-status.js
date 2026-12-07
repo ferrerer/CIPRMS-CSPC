@@ -25,7 +25,10 @@
   }
 
   function render(status) {
-    var problems = (status.services || []).filter(function (s) { return s.state !== 'available'; });
+    // Feature-level notices (Google Docs, email…) are for Administrators only (2026-12-07); the database-down
+    // notice below still shows for everyone.
+    var isAdmin = window.CIPRMS_USER && window.CIPRMS_USER.role === 'Administrator';
+    var problems = isAdmin ? (status.services || []).filter(function (s) { return s.state !== 'available'; }) : [];
 
     if (!status.coreAvailable) {
       // The database itself is unreachable — a different, broader claim than "one feature is unavailable"

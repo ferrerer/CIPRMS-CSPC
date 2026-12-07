@@ -1828,7 +1828,9 @@
                 return '<div class="cavd-tile"><span class="cavd-ico"><i class="' + icon + '"></i></span><div style="min-width:0"><div class="cav-label mb-0">' + label + '</div>' +
                     '<div class="v">' + (value ? value : '<span class="text-muted fw-normal">—</span>') + '</div></div></div>';
             }
-            function fileRow(f) { return '<div class="cav-file"><i class="ri-file-text-line text-muted"></i><a href="' + cavEsc(f.fileLink) + '" target="_blank" rel="noopener" title="' + cavEsc(f.originalFilename) + '">' + cavEsc(f.originalFilename) + '</a><span class="text-muted ms-auto text-nowrap">' + cavFmt(f.uploadedAt) + '</span></div>'; }
+            function fileRow(f) { return '<div class="cav-file"><i class="ri-file-text-line text-muted"></i><a href="' + cavEsc(f.fileLink) + '" target="_blank" rel="noopener" title="' + cavEsc(f.originalFilename) + '">' + cavEsc(f.originalFilename) + '</a>' +
+                // Download (2026-12-07): saves the file under its original name.
+                '<a class="btn btn-sm btn-soft-primary py-0 px-1 ms-auto flex-shrink-0" href="' + cavEsc(f.fileLink) + (String(f.fileLink).indexOf('?') === -1 ? '?' : '&') + 'download=1" download="' + cavEsc(f.originalFilename) + '" title="Download ' + cavEsc(f.originalFilename) + '"><i class="ri-download-2-line"></i></a></div>'; }
             var slots = (a.checklist || []).map(function (s) {
                 var has = s.files.length > 0;
                 return '<div class="cav-slot' + (has ? ' done' : '') + '"><div class="d-flex align-items-center gap-2"><i class="fs-16 ' + (has ? 'ri-checkbox-circle-fill text-success' : 'ri-close-circle-line text-danger') + '"></i><span class="fw-medium fs-13">' + cavEsc(s.label) + '</span>' +

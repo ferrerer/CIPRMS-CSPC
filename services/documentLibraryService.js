@@ -3,6 +3,7 @@ const fsp = fs.promises;
 const path = require('path');
 const crypto = require('crypto');
 const { getDb, insertWithNextId } = require('../db');
+const { GridFSBucket } = require('mongodb');
 const documentStorageService = require('./documentStorageService');
 const aiExtraction = require('./aiExtractionService');
 
@@ -420,16 +421,64 @@ async function enrichWithAiInBackground(db, documentId, localPath, mimeType) {
 // logged for visibility, never thrown, never surfaced to whichever request triggered the original upload
 // (which has already finished and responded by the time this runs).
 // `filename` is the DISPLAY name Drive will show (the original upload name, not the local on-disk name).
+// Database backup copy (2026-12-07): when Google Drive is not connected or its authorization has expired, the
+// file used to stay ONLY on the server's local disk — which Render wipes on every redeploy, and which a second
+// server (local dev vs Render) can never see. Those files then showed "Not found". Now the bytes are also kept
+// in MongoDB GridFS (bucket `documentfiles`, keyed by the stored filename), which every server shares and no
+// redeploy wipes. GET /uploads/documents/:filename falls back to this copy (see openDbCopy).
+const DB_FILES_BUCKET = 'documentfiles';
+function dbFilesBucket(db) { return new GridFSBucket(db, { bucketName: DB_FILES_BUCKET }); }
+async function hasDbCopy(db, filename) {
+  return !!(await db.collection(DB_FILES_BUCKET + '.files').findOne({ filename }, { projection: { _id: 1 } }));
+}
+async function saveDbCopy(db, filename, buffer, mimeType) {
+  if (await hasDbCopy(db, filename)) return;
+  await new Promise((resolve, reject) => {
+    const up = dbFilesBucket(db).openUploadStream(filename, { metadata: { contentType: mimeType || null } });
+    up.on('error', reject).on('finish', resolve);
+    up.end(buffer);
+  });
+}
+// A readable stream of the backup copy, or null when there is none.
+async function openDbCopy(db, filename) {
+  if (!(await hasDbCopy(db, filename))) return null;
+  return dbFilesBucket(db).openDownloadStreamByName(filename);
+}
+
+// Startup backfill (2026-12-07): any document still only on THIS server's disk (no Drive copy, no database
+// copy yet) gets its database copy now, so other servers and later redeploys can still serve it.
+async function backfillDbCopies(db) {
+  const docs = await db.collection('documents').find(
+    { fileLink: /^\/uploads\/documents\//, $or: [{ driveFileId: null }, { driveFileId: { $exists: false } }] },
+    { projection: { id: 1, fileLink: 1 } }
+  ).toArray();
+  let copied = 0;
+  for (const d of docs) {
+    const name = path.basename(d.fileLink);
+    const local = path.join(DOCUMENTS_DIR, name);
+    if (!fs.existsSync(local) || await hasDbCopy(db, name)) continue;
+    await saveDbCopy(db, name, await fsp.readFile(local), EXT_MIME_TYPES[path.extname(name).toLowerCase()] || null);
+    copied++;
+  }
+  return copied;
+}
+
 function uploadToDriveInBackground(db, documentId, localPath, filename, mimeType) {
+  const storedName = path.basename(localPath);
+  let bytes = null;
+  const keepDbCopy = () => bytes
+    ? saveDbCopy(db, storedName, bytes, mimeType).catch((e) => console.error(`❌ Document Library: database backup copy failed for document ${documentId}:`, e.message))
+    : Promise.resolve();
   fsp.readFile(localPath)
-    .then((buffer) => documentStorageService.uploadDocument(db, buffer, filename, mimeType))
+    .then((buffer) => { bytes = buffer; return documentStorageService.uploadDocument(db, buffer, filename, mimeType); })
     .then((driveFileId) => {
-      if (!driveFileId) return; // Drive isn't connected — stays on local disk, nothing more to do
+      if (!driveFileId) return keepDbCopy(); // Drive isn't connected — keep a database copy so a redeploy can't lose it
       return db.collection('documents').updateOne({ id: documentId }, { $set: { driveFileId } })
         .then(() => fsp.unlink(localPath).catch(() => {}));
     })
     .catch((err) => {
-      console.error(`⚠️  Document Library: background Google Drive upload failed for document ${documentId}, staying on local disk:`, documentStorageService.describeGoogleError(err));
+      console.error(`⚠️  Document Library: background Google Drive upload failed for document ${documentId}, keeping a database copy:`, documentStorageService.describeGoogleError(err));
+      return keepDbCopy();
     });
 }
 
@@ -502,4 +551,4 @@ async function archiveRequestRecordToLibrary(db, meta) {
   }));
 }
 
-module.exports = { archiveToDocumentLibrary, updateDocument, archiveRequestRecordToLibrary, supersedePreviousRequestDocuments, findPossibleDuplicates, scopeDuplicateMatchesForViewer, DOCUMENTS_DIR, EXT_MIME_TYPES, enrichWithAiInBackground };
+module.exports = { saveDbCopy, openDbCopy, hasDbCopy, backfillDbCopies, archiveToDocumentLibrary, updateDocument, archiveRequestRecordToLibrary, supersedePreviousRequestDocuments, findPossibleDuplicates, scopeDuplicateMatchesForViewer, DOCUMENTS_DIR, EXT_MIME_TYPES, enrichWithAiInBackground };
