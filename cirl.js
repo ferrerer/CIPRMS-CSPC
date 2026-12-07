@@ -13164,11 +13164,13 @@ app.post('/api/college-activities/:id/submit', requireCollegeDean, async (req, r
     const db = getDb();
     const now = new Date().toISOString();
     const resubmitted = act.status === 'Returned';
+    const historyEntry = { status: 'Pending', at: now, by: req.session.user.name, note: resubmitted ? 'Resubmitted' : 'Submitted to CIRL' };
     await db.collection('collegeactivities').updateOne({ id: act.id }, {
       $set: { status: 'Pending', submittedAt: now, updatedAt: now },
-      $push: { history: { status: 'Pending', at: now, by: req.session.user.name, note: resubmitted ? 'Resubmitted' : 'Submitted to CIRL' } }
+      $push: { history: historyEntry }
     });
-    const updated = { ...act, status: 'Pending', submittedAt: now };
+    // include the new history entry, so the page (and live listeners) show it without a refresh
+    const updated = { ...act, status: 'Pending', submittedAt: now, history: [...(act.history || []), historyEntry] };
     await announceCollegeActivitySubmitted(db, req.session.user, updated, resubmitted);
     res.json({ success: true, activity: collegeActivityView(updated) });
   } catch (err) {
@@ -13271,9 +13273,10 @@ app.patch('/api/college-activities/:id/review', requireStaffAccess, async (req, 
     const db = getDb();
     const now = new Date().toISOString();
     const patch = { status: decision, remarks, reviewedBy: req.session.user.name, reviewedByEmail: req.session.user.email, reviewedAt: now, updatedAt: now };
+    const historyEntry = { status: decision, at: now, by: req.session.user.name, note: remarks };
     await db.collection('collegeactivities').updateOne({ id: act.id }, {
       $set: patch,
-      $push: { history: { status: decision, at: now, by: req.session.user.name, note: remarks } }
+      $push: { history: historyEntry }
     });
     await logActivity(db, req.session.user, decision === 'Approved' ? 'APPROVE' : 'RETURN', `College activity ${decision.toLowerCase()}: ${act.title}`, { category: 'College Activity', status: 'success' });
     await notifyUsers(db, [act.createdByEmail], {
@@ -13285,7 +13288,8 @@ app.patch('/api/college-activities/:id/review', requireStaffAccess, async (req, 
         : `CIRL returned "${act.title}". What to fix: ${remarks}`,
       link: '/personnel/monitoring?tab=activities&id=' + act.id
     });
-    const updated = { ...act, ...patch };
+    // include the new history entry, so the page (and live listeners) show it without a refresh
+    const updated = { ...act, ...patch, history: [...(act.history || []), historyEntry] };
     publishCollegeActivity(updated, 'reviewed');
     res.json({ success: true, activity: collegeActivityView(updated) });
   } catch (err) {

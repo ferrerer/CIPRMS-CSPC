@@ -530,6 +530,8 @@
                                                     <tbody id="ac-table-body"></tbody>
                                                 </table>
                                             </div>
+                                            <!-- Pagination (2026-12-07): 10 per page, same as the Registry. -->
+                                            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 pt-3"><span class="text-muted fs-12" id="ac-page-summary"></span><div id="ac-pagination" class="ms-auto"></div></div>
                                         </div>
                                     </div>
                                 </div>
@@ -604,6 +606,8 @@
                         <tbody id="cav-table-body"></tbody>
                     </table>
                 </div>
+                <!-- Pagination (2026-12-07): 10 per page, same as the Registry. -->
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 pt-3"><span class="text-muted fs-12" id="cav-page-summary"></span><div id="cav-pagination" class="ms-auto"></div></div>
             </div>
         </div>
     </div>
@@ -944,8 +948,26 @@
 <!-- ═══════════════════════════════════════════════════════════════ -->
 <!-- VIEW DETAIL MODAL                                               -->
 <!-- ═══════════════════════════════════════════════════════════════ -->
+<style>
+  /* Partnership Details (2026-12-07): summary header, validity bar, icon tiles, collapsible remarks. */
+  .pvd-head { display: flex; justify-content: space-between; gap: 1rem; padding: 1rem 1.1rem; border-radius: .6rem; background: var(--vz-light, #f3f6f9); border: 1px solid var(--vz-border-color, #e9ebec); }
+  .pvd-inst { font-size: 1.05rem; font-weight: 600; line-height: 1.3; }
+  .pvd-sub { font-size: .8rem; color: var(--vz-secondary-color, #878a99); margin-top: .2rem; }
+  .pvd-label { font-size: .7rem; text-transform: uppercase; letter-spacing: .04em; color: var(--vz-secondary-color, #878a99); font-weight: 600; }
+  .pvd-validity { margin-top: .9rem; color: var(--vz-secondary-color, #878a99); }
+  .pvd-bar { height: 7px; border-radius: 4px; background: var(--vz-light, #eef0f3); overflow: hidden; }
+  .pvd-bar > span { display: block; height: 100%; border-radius: 4px; }
+  .pvd-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; margin-top: 1rem; }
+  .pvd-full { grid-column: 1 / -1; }
+  .pvd-tile { display: flex; align-items: flex-start; gap: .7rem; padding: .7rem .85rem; border: 1px solid var(--vz-border-color, #e9ebec); border-radius: .55rem; }
+  .pvd-ico { flex-shrink: 0; width: 32px; height: 32px; border-radius: .45rem; display: inline-flex; align-items: center; justify-content: center; background: var(--vz-primary-bg-subtle, #e2e5ed); color: var(--vz-primary, #405189); font-size: 1rem; }
+  .pvd-val { font-weight: 600; font-size: .875rem; word-break: break-word; }
+  .pvd-section { font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; font-weight: 700; color: var(--vz-primary, #405189); margin: 1.1rem 0 .45rem; }
+  .pvd-remarks { white-space: pre-wrap; font-size: .82rem; line-height: 1.55; padding: .75rem .9rem; border-radius: .55rem; background: var(--vz-light, #f8f9fa); border: 1px solid var(--vz-border-color, #e9ebec); max-height: 170px; overflow-y: auto; position: relative; }
+  @media (max-width: 575.98px) { .pvd-grid { grid-template-columns: 1fr; } .pvd-head { flex-direction: column; } .pvd-head .text-end { text-align: left !important; } }
+</style>
 <div class="modal fade zoomIn" id="viewPartnershipModal" tabindex="-1" aria-hidden="true">
-  <div class="modal-dialog modal-lg modal-dialog-centered">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
     <div class="modal-content">
       <div class="modal-header bg-light p-3">
         <h5 class="modal-title" id="view-title">Partnership Details</h5>
@@ -1012,7 +1034,7 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-light" onclick="backToViewFromActivities()"><i class="ri-arrow-left-line me-1"></i>Back to Details</button>
-        <button type="button" class="btn btn-success" id="activities-export-btn" onclick="exportActivitiesPdf()">
+        <button type="button" class="btn btn-danger" id="activities-export-btn" onclick="exportActivitiesPdf()">
           <i class="ri-file-pdf-2-line me-1"></i>Export PDF
         </button>
         <button type="button" class="btn btn-light" data-bs-dismiss="modal">Close</button>
@@ -1387,7 +1409,7 @@
 <script src="/velzon/assets/js/shared/status-colors.js?v=20261124c"></script>
 <!-- gridjs init — same script the standalone Registry page used; Monitoring
      is now this page's only home, see docs/SYSTEM_AUDIT_2026-07-16.md -->
-<script src="/velzon/assets/js/pages/registry-gridjs.init.js?v=20261130g"></script>
+<script src="/velzon/assets/js/pages/registry-gridjs.init.js?v=20261207b"></script>
 <!-- App js -->
 <script src="/velzon/assets/js/app.js"></script>
 <script src="/js/ciprms-uploader.js"></script>
@@ -1443,7 +1465,7 @@
                     if (!res.ok) throw new Error(res.b.error || 'Could not load accreditations.');
                     AC.rows = res.b;
                     document.getElementById('ac-body').classList.remove('d-none');
-                    acRender();
+                    acRender(true);
                 })
                 .catch(function (e) {
                     document.getElementById('ac-loading').classList.add('d-none');
@@ -1451,7 +1473,26 @@
                 });
         }
 
-        function acRender() {
+        // Pagination (2026-12-07) for Rankings/Ratings/Accreditations and College Activities: 10 rows per page.
+        // A filter change calls xxRender() with no argument, which goes back to page 1; the page links pass keepPage.
+        var MON_PAGE_SIZE = 10;
+        function monPaginate(list, page, prefix, goFn) {
+            var total = list.length, pages = Math.max(1, Math.ceil(total / MON_PAGE_SIZE));
+            if (page > pages) page = pages;
+            var start = (page - 1) * MON_PAGE_SIZE, slice = list.slice(start, start + MON_PAGE_SIZE);
+            var pag = document.getElementById(prefix + '-pagination'), sum = document.getElementById(prefix + '-page-summary');
+            if (pag) pag.innerHTML = (typeof buildPaginationHtml === 'function') ? buildPaginationHtml(page, pages, goFn) : '';
+            if (sum) sum.textContent = total ? 'Showing ' + (start + 1) + '–' + (start + slice.length) + ' of ' + total : '';
+            return { page: page, rows: slice };
+        }
+        function monClearPaging(prefix) {
+            ['-pagination', '-page-summary'].forEach(function (x) { var el = document.getElementById(prefix + x); if (el) el.innerHTML = ''; });
+        }
+        function acGoPage(n) { AC.page = n; acRender(true); }
+        function cavGoPage(n) { CAV.page = n; cavRender(true); }
+
+        function acRender(keepPage) {
+            if (!keepPage) AC.page = 1;
             var showArchived = !!(document.getElementById('ac-show-archived') || {}).checked;
             var rows = (AC.rows || []).filter(function (r) { return !!r.archived === showArchived; });
             var count = function (fn) { return rows.filter(fn).length; };
@@ -1480,9 +1521,12 @@
                 return true;
             });
             var body = document.getElementById('ac-table-body');
+            if (!list.length) monClearPaging('ac');
             if (!rows.length) { body.innerHTML = showArchived ? '<tr><td colspan="8" class="text-center text-muted py-4"><i class="ri-archive-line fs-3 d-block mb-1"></i>No archived records.</td></tr>' : '<tr><td colspan="8" class="text-center text-muted py-4"><i class="ri-award-line fs-3 d-block mb-1"></i>Nothing recorded yet. Click <strong>Add Record</strong> to start monitoring a ranking, rating or accreditation.</td></tr>'; return; }
             if (!list.length) { body.innerHTML = '<tr><td colspan="8" class="text-center text-muted py-3">No record matches these filters.</td></tr>'; return; }
-            body.innerHTML = list.map(function (r) {
+            var pg = monPaginate(list, AC.page || 1, 'ac', 'acGoPage');
+            AC.page = pg.page;
+            body.innerHTML = pg.rows.map(function (r) {
                 var pill = '<span class="badge table-pill ' + (AC_STATUS_CLS[r.displayStatus] || 'bg-light text-muted') + '">' +
                     (r.displayStatus === 'Expiring Soon' ? '<i class="ri-alarm-warning-fill me-1"></i>' : r.displayStatus === 'Expired' ? '<i class="ri-close-circle-fill me-1"></i>' : '') + acEsc(r.displayStatus) + '</span>';
                 var valid = r.validUntil ? acFmt(r.validUntil) + '<div class="ac-sub">' + (r.daysLeft < 0 ? 'Expired ' + Math.abs(r.daysLeft) + ' days ago' : r.daysLeft + ' days left') + '</div>' : '<span class="text-muted">—</span>';
@@ -1716,14 +1760,15 @@
                 var u = document.getElementById('cav-f-unit'), t = document.getElementById('cav-f-type'), uv = u.value, tv = t.value;
                 u.innerHTML = '<option value="">All colleges</option>' + opts('unit'); u.value = uv;
                 t.innerHTML = '<option value="">All types</option>' + opts('activityType'); t.value = tv;
-                cavRender();
+                cavRender(true);
                 if (CAV.current) { var n = CAV.rows.find(function (r) { return r.id === CAV.current.id; }); if (n) { CAV.current = n; cavPaint(); } }
                 cavOpenFromQuery();
                 return true;
             });
         }
 
-        function cavRender() {
+        function cavRender(keepPage) {
+            if (!keepPage) CAV.page = 1;
             var rows = CAV.rows || [];
             var count = function (s) { return rows.filter(function (r) { return r.status === s; }).length; };
             function tile(key, icon, cls, num, lbl) {
@@ -1748,10 +1793,13 @@
             list.sort(function (a, b) { return (a.status === 'Pending' ? 0 : 1) - (b.status === 'Pending' ? 0 : 1) || String(b.submittedAt || '').localeCompare(String(a.submittedAt || '')); });
             var body = document.getElementById('cav-table-body');
             if (!list.length) {
+                monClearPaging('cav');
                 body.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-4">' + (rows.length ? 'No activities match the filters.' : 'No college has submitted an activity yet.') + '</td></tr>';
                 return;
             }
-            body.innerHTML = list.map(function (a) {
+            var pg = monPaginate(list, CAV.page || 1, 'cav', 'cavGoPage');
+            CAV.page = pg.page;
+            body.innerHTML = pg.rows.map(function (a) {
                 var pct = a.requiredCount ? Math.round(a.completedCount / a.requiredCount * 100) : 0;
                 return '<tr>' +
                     '<td style="min-width:220px"><div class="fw-semibold">' + cavEsc(a.title) + '</div><div class="cav-sub">' + cavEsc(a.activityType) + (a.partnerInstitution ? ' · ' + cavEsc(a.partnerInstitution) : '') + '</div></td>' +
@@ -1841,7 +1889,7 @@
                     if (!res.ok) return;
                     var act = res.data.activity, i = CAV.rows.findIndex(function (r) { return r.id === act.id; });
                     if (i !== -1) CAV.rows[i] = act;
-                    CAV.current = act; cavRender(); cavPaint();
+                    CAV.current = act; cavRender(true); cavPaint();
                     CIPRMS.toast(decision === 'Approved' ? 'Activity approved. The college was notified.' : 'Activity returned. The college was notified.', 'success');
                 });
             }, 'Saving…');

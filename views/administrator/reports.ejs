@@ -1035,7 +1035,7 @@
                                         </div>
                                         <div class="d-flex gap-2">
                                             <button type="button" class="btn btn-sm btn-soft-secondary" onclick="tmLoad(true)"><i class="ri-refresh-line me-1"></i>Refresh</button>
-                                            <button type="button" class="btn btn-sm btn-soft-success" onclick="tmExportCsv()"><i class="ri-file-excel-2-line me-1"></i>Export (Excel)</button>
+                                            <button type="button" class="btn btn-sm btn-success" onclick="tmExportCsv()"><i class="ri-file-excel-2-line me-1"></i>Export (Excel)</button>
                                         </div>
                                     </div>
                                     <div class="card-body pt-0">
@@ -2724,13 +2724,13 @@
         function renderRecordsIntoTable(tbodyId, records) {
             var tbody = document.getElementById(tbodyId);
             if (!records || !records.length) {
-                tbody.innerHTML = '<tr><td class="text-center text-muted py-3">No records in this group.</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="2" class="text-center text-muted py-3">No records in this group.</td></tr>';
                 return;
             }
             tbody.innerHTML = records.map(function (p) {
                 return '<tr>' +
-                    '<td class="fw-semibold">' + escapeHtml(p.inst || '—') + '<div class="text-muted fs-11">' + escapeHtml(p.country || '—') + '</div></td>' +
-                    '<td>' + monitoringStatusBadge(p.status, p.end) + '</td>' +
+                    '<td class="fw-semibold text-break ps-3">' + escapeHtml(p.inst || '—') + '<div class="text-muted fs-11">' + escapeHtml(p.country || '—') + '</div></td>' +
+                    '<td class="text-end pe-3">' + monitoringStatusBadge(p.status, p.end) + '</td>' +
                     '</tr>';
             }).join('');
         }
@@ -2784,7 +2784,9 @@
                     '    <span class="badge bg-primary-subtle text-primary">' + r.count + ' partnership' + (r.count === 1 ? '' : 's') + ' • ' + Number(r.percentage).toFixed(1) + '%</span>' +
                     '  </div>' +
                     '  <div class="table-responsive">' +
-                    '    <table class="table table-sm align-middle mb-0">' +
+                    '    <table class="table table-sm align-middle mb-0" style="table-layout:fixed">' +
+                    // Fixed column widths so the Status column lines up across every comparison group.
+                    '      <colgroup><col><col style="width:170px"></colgroup>' +
                     '      <tbody id="' + tbodyId + '"></tbody>' +
                     '    </table>' +
                     '  </div>' +

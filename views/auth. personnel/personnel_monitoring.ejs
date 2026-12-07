@@ -956,7 +956,7 @@
         setBreadcrumb(['Monitoring', 'Document Request', drRequestLabel(r)]);
 
         var footer = '<button class="btn btn-soft-info" onclick="openDRDraftModal(' + id + ')"><i class="ri-file-list-3-line me-1"></i>View Draft</button>' +
-            '<a href="/api/document-requests/' + id + '/pdf" class="btn btn-soft-info"><i class="ri-file-download-line me-1"></i>Download PDF</a>';
+            '<a href="/api/document-requests/' + id + '/pdf" class="btn btn-danger"><i class="ri-file-pdf-2-line me-1"></i>Download PDF</a>';
         if (cs === 'Received') {
             footer += '<button class="btn btn-danger" onclick="cancelDocRequest(' + r.id + ', this)"><i class="ri-close-circle-line me-1"></i>Cancel</button>';
         }

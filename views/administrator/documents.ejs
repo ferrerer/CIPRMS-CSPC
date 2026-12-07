@@ -294,7 +294,10 @@
                                     <div class="col-md">
                                         <h4 class="card-title mb-0"><i class="ri-file-list-3-line me-2"></i>Documents</h4>
                                     </div>
-                                    <div class="col-md-auto">
+                                    <div class="col-md-auto d-flex align-items-center gap-2">
+                                        <% if (typeof user !== 'undefined' && user && (user.role === 'Administrator' || user.role === 'Staff')) { %>
+                                        <button type="button" class="btn btn-soft-primary" onclick="docReport()" title="Preview a report with these same filters, right here"><i class="ri-file-chart-2-line me-1"></i>Generate Report</button>
+                                        <% } %>
                                         <div class="btn-group" role="group" aria-label="Grid or List view">
                                             <button type="button" class="btn btn-outline-secondary" id="view-grid-btn" title="Grid View" onclick="setView('grid')">
                                                 <i class="ri-layout-grid-fill"></i>
@@ -306,9 +309,8 @@
                                     </div>
                                     <% if (typeof user !== 'undefined' && user && (user.role === 'Administrator' || user.role === 'Staff')) { %>
                                     <!-- Generate Report (2026-11-30): follows the folder, Nature, Type, search and duplicate filters. -->
-                                    <!-- Generate Report right beside Upload & Extract, as one group — same as Monitoring. -->
+                                    <!-- Generate Report sits in front of the Grid/List toggle (2026-12-07); Upload & Extract stays on the right. -->
                                     <div class="col-md-auto d-flex align-items-center gap-2">
-                                        <button type="button" class="btn btn-soft-primary" onclick="docReport()" title="Preview a report with these same filters, right here"><i class="ri-file-chart-2-line me-1"></i>Generate Report</button>
                                         <button type="button" class="btn btn-success" data-bs-toggle="modal" data-bs-target="#uploadModal">
                                             <i class="ri-upload-cloud-2-line align-bottom me-1"></i> Upload & Extract
                                         </button>

@@ -1284,30 +1284,68 @@ document.getElementById('activitiesModal').addEventListener('hidden.bs.modal', f
 function openViewModal(id) {
   var p = partnerships.find(function(x){return x.id===id;}); if(!p) return;
   currentViewPartnershipId = id;
-  document.getElementById('view-title').textContent = p.inst;
+  document.getElementById('view-title').textContent = 'Partnership Details';   // the name heads the summary below
   var safeDocLink = sanitizeUrl(p.docLink);
   // Partner Email: the requesting partner's account email; falls back to the contact email typed into the form.
   var safePartnerEmail = escapeHtml(p.requestedByEmail || p.partnerEmail || '');
+  // Details layout (2026-12-07): summary header, validity bar, icon tiles, then remarks in their own box.
+  var list = function (v) { return Array.isArray(v) ? v.join(', ') : (v || ''); };
+  var tile = function (icon, label, value, full) {
+    return '<div class="pvd-tile' + (full ? ' pvd-full' : '') + '"><span class="pvd-ico"><i class="' + icon + '"></i></span>'
+      + '<div class="min-w-0"><div class="pvd-label">' + label + '</div><div class="pvd-val">' + (value || '<span class="text-muted fw-normal">—</span>') + '</div></div></div>';
+  };
+  // Validity: how much of the agreement period has passed, and what is left.
+  var startD = new Date(p.start), endD = new Date(p.end), now = new Date();
+  var validity = '';
+  if (!isNaN(startD) && !isNaN(endD) && endD > startD) {
+    var pct = Math.max(0, Math.min(100, Math.round((now - startD) / (endD - startD) * 100)));
+    var days = typeof p.days === 'number' ? p.days : Math.ceil((endD - now) / 86400000);
+    var tone = days < 0 ? 'danger' : days <= 90 ? 'warning' : 'success';
+    var left = days < 0 ? 'Expired ' + Math.abs(days) + ' day' + (Math.abs(days) === 1 ? '' : 's') + ' ago'
+      : days === 0 ? 'Ends today' : days + ' day' + (days === 1 ? '' : 's') + ' left';
+    validity = '<div class="pvd-validity">'
+      + '<div class="d-flex justify-content-between fs-12 mb-1"><span><i class="ri-calendar-check-line me-1"></i>' + escapeHtml(p.start) + '</span>'
+      + '<span class="fw-semibold text-' + tone + '">' + left + '</span>'
+      + '<span><i class="ri-calendar-close-line me-1"></i>' + escapeHtml(p.end) + '</span></div>'
+      + '<div class="pvd-bar"><span class="bg-' + tone + '" style="width:' + pct + '%"></span></div></div>';
+  }
+  // Remarks: the same "[From OCR] …" block is sometimes stored twice — show each distinct part once.
+  var remarks = String(p.remarks || '').trim();
+  if (remarks) {
+    var seen = {}, parts = remarks.split(/(?=\[From OCR\])/).map(function (x) { return x.trim(); }).filter(function (x) {
+      var k = x.toLowerCase(); if (!x || seen[k]) return false; seen[k] = true; return true;
+    });
+    remarks = parts.join('\n\n');
+  }
+  var docHtml = safeDocLink
+    ? '<a href="' + safeDocLink + '" target="_blank" rel="noopener noreferrer" class="text-break"><i class="ri-external-link-line me-1"></i>Open document</a>'
+    : (p.docLink ? '<span class="text-danger fw-normal">Invalid link</span>' : '<span class="text-muted fw-normal">Not uploaded</span>');
   document.getElementById('view-body').innerHTML =
-    '<div class="row g-3">'
-    +'<div class="col-sm-6"><div class="text-muted fs-12">Institution</div><div class="fw-semibold">'+escapeHtml(p.inst)+'</div></div>'
-    +'<div class="col-sm-6"><div class="text-muted fs-12">Country</div><div class="fw-semibold">'+escapeHtml(p.country)+'</div></div>'
-    +'<div class="col-sm-6"><div class="text-muted fs-12">Region</div><div class="fw-semibold">'+escapeHtml(p.region)+'</div></div>'
-    +'<div class="col-sm-6"><div class="text-muted fs-12">Type</div><div class="fw-semibold">'+escapeHtml(p.type)+'</div></div>'
-    +'<div class="col-sm-6"><div class="text-muted fs-12">Nature</div><div class="fw-semibold">'+escapeHtml(Array.isArray(p.nature)?p.nature.join(', '):p.nature)+'</div></div>'
-    +'<div class="col-sm-6"><div class="text-muted fs-12">Category</div><div class="fw-semibold">'+escapeHtml(p.cat)+'</div></div>'
-    +'<div class="col-sm-6"><div class="text-muted fs-12">Start Date</div><div class="fw-semibold">'+escapeHtml(p.start)+'</div></div>'
-    +'<div class="col-sm-6"><div class="text-muted fs-12">End Date</div><div class="fw-semibold">'+escapeHtml(p.end)+'</div></div>'
-    +'<div class="col-sm-6"><div class="text-muted fs-12">Status</div><div>'+partnershipStatusBadge(p)+'</div></div>'
-    +'<div class="col-sm-6"><div class="text-muted fs-12">Responsible Unit</div><div class="fw-semibold">'+escapeHtml(Array.isArray(p.unit)?p.unit.join(', '):p.unit)+'</div></div>'
-    +'<div class="col-sm-6"><div class="text-muted fs-12">CIRL Coordinator</div><div class="fw-semibold">'+(p.coordinator?escapeHtml(p.coordinator):'—')+'</div></div>'
-    +'<div class="col-sm-6"><div class="text-muted fs-12">Requested By</div><div class="fw-semibold">'+(p.requestedBy
-        ? escapeHtml(p.requestedBy)
-        : '<span class="text-muted fw-normal">— Added directly (no partner request)</span>')+'</div></div>'
-    +'<div class="col-sm-6"><div class="text-muted fs-12">Partner Email</div><div>'+(safePartnerEmail?'<a href="mailto:'+safePartnerEmail+'">'+safePartnerEmail+'</a>':'—')+'</div></div>'
-    +'<div class="col-sm-12"><div class="text-muted fs-12">Document Link</div><div>'+(safeDocLink?'<a href="'+safeDocLink+'" target="_blank" rel="noopener noreferrer">'+escapeHtml(p.docLink)+'</a>':(p.docLink?'— Invalid link':'— Not uploaded'))+'</div></div>'
-    +'<div class="col-sm-12"><div class="text-muted fs-12">Remarks</div><div>'+(p.remarks?escapeHtml(p.remarks):'—')+'</div></div>'
-    +'</div>';
+    '<div class="pvd-head">'
+    + '<div class="min-w-0">'
+    +   '<div class="pvd-inst">' + escapeHtml(p.inst) + '</div>'
+    +   '<div class="pvd-sub"><span><i class="ri-map-pin-line me-1"></i>' + escapeHtml(p.country || '—') + (p.region ? ' · ' + escapeHtml(p.region) : '') + '</span></div>'
+    +   '<div class="d-flex flex-wrap gap-1 mt-2">'
+    +     (p.type ? '<span class="badge bg-primary-subtle text-primary">' + escapeHtml(p.type) + '</span>' : '')
+    +     (p.cat ? '<span class="badge bg-info-subtle text-info">' + escapeHtml(p.cat) + '</span>' : '')
+    +   '</div>'
+    + '</div>'
+    + '<div class="text-end flex-shrink-0"><div class="pvd-label mb-1">Status</div>' + partnershipStatusBadge(p) + '</div>'
+    + '</div>'
+    + validity
+    + '<div class="pvd-grid">'
+    +   tile('ri-shake-hands-line', 'Nature', escapeHtml(list(p.nature)), true)
+    +   tile('ri-government-line', 'Responsible Unit', escapeHtml(list(p.unit)))
+    +   tile('ri-user-star-line', 'CIRL Coordinator', p.coordinator ? escapeHtml(p.coordinator) : '')
+    +   tile('ri-user-received-line', 'Requested By', p.requestedBy ? escapeHtml(p.requestedBy) : '<span class="text-muted fw-normal">Added directly (no partner request)</span>')
+    +   tile('ri-mail-line', 'Partner Email', safePartnerEmail ? '<a href="mailto:' + safePartnerEmail + '" class="text-break">' + safePartnerEmail + '</a>' : '')
+    +   tile('ri-file-text-line', 'Document', docHtml, true)
+    + '</div>'
+    + '<div class="pvd-section">Remarks</div>'
+    + (remarks
+      ? '<div class="pvd-remarks" id="pvd-remarks">' + escapeHtml(remarks) + '</div>'
+      : '<div class="text-muted fs-13">No remarks.</div>');
+  // Remarks (2026-12-07): the full extracted text, in a box that scrolls instead of a Show more toggle.
   if (typeof setBreadcrumb === 'function') setBreadcrumb(BREADCRUMB_BASE.concat([p.inst]));
   // getOrCreateInstance (2026-11), not `new bootstrap.Modal(...)` — openViewModal() is now also called from
   // activitiesModal's own hidden.bs.modal handler (the Activities->Details swap-back), while that modal's
