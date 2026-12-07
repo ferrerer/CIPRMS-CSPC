@@ -910,9 +910,51 @@ function publicBaseUrl(req) {
   return `${protocol}://${host}`;
 }
 
+// GOOGLE_CALLBACK_URL (2026-12, system-administrator recommendation): an explicit, full override for the
+// OAuth callback specifically — takes precedence over everything below when set, so the callback can be
+// pointed at a different address than APP_BASE_URL's own (e.g. during a domain migration) without any
+// source change, just an env var. When unset (the default — nothing about this is required), behavior is
+// IDENTICAL to before this existed: derived from APP_BASE_URL (already shared with services/emailService.js
+// for the exact same "public address of this deployment" purpose), with the same local-dev Host-derived
+// fallback. `CALLBACK_URL` (an older .env entry) was never actually read anywhere in this codebase — verified
+// by a full-repo search — and has been removed from .env.example as stale/misleading; GOOGLE_CALLBACK_URL is
+// the real, working mechanism now.
 function getCallbackUrl(req) {
+  const explicit = process.env.GOOGLE_CALLBACK_URL;
+  if (explicit) {
+    const trimmed = explicit.trim().replace(/\/+$/, '');
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') return trimmed;
+    } catch (e) { /* falls through to the error below */ }
+    console.error('❌ GOOGLE_CALLBACK_URL is set but is not a valid absolute http(s) URL — refusing to fall back silently.');
+    throw new Error('Google OAuth callback URL is misconfigured.');
+  }
   return `${publicBaseUrl(req)}/auth/google/callback`;
 }
+
+// Startup-time check (2026-12, requirement: "validate the callback URL during application initialization
+// where appropriate") — GOOGLE_CALLBACK_URL is optional, so an unset value is never an error; a SET-but-
+// invalid value is caught here too, immediately and visibly at boot, rather than only the first time someone
+// actually clicks "Sign in with Google" (getCallbackUrl()'s own per-request check above still applies
+// regardless — this is a non-fatal, early warning, not a replacement for it, consistent with every other
+// Google integration in this app being optional/degrading gracefully rather than blocking startup).
+function validateGoogleCallbackUrlAtStartup() {
+  const explicit = process.env.GOOGLE_CALLBACK_URL;
+  if (!explicit) return;
+  const trimmed = explicit.trim().replace(/\/+$/, '');
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw new Error('not http(s)');
+    console.log(`✓ GOOGLE_CALLBACK_URL is set and valid: ${trimmed}`);
+  } catch (e) {
+    console.error(`⚠️  GOOGLE_CALLBACK_URL is set but is not a valid absolute http(s) URL — Google sign-in will fail until this is corrected (current value is not logged).`);
+  }
+}
+// Exported for focused unit tests (same pattern as app.calculateDaysRemaining etc. below) — these take a
+// plain {headers, get, protocol} req-like object, no real HTTP request needed.
+app.getCallbackUrl = getCallbackUrl;
+app.publicBaseUrl = publicBaseUrl;
 
 // Shares the exact same progressive lockout as POST /login (checkSignInLockout/recordSignInFailure/
 // recordSignInSuccess, services/loginLockoutService.js) — 2026-11 Google-only sign-in / progressive rate
@@ -14257,6 +14299,7 @@ if (require.main === module) {
       ? '✅ Email notifications configured (MAIL_USER set).'
       : '⚠️  Email notifications NOT configured — set RESEND_API_KEY and MAIL_USER to enable e-mail delivery (see .env.example).');
     console.log(require('./services/aiExtractionService').statusLine());
+    validateGoogleCallbackUrlAtStartup();
     await migrateLegacyPartnerAvatars().catch(err => console.error('⚠️  Partner avatar migration skipped:', err.message));
     // Database backup copies for documents that only exist on this server's disk (see saveDbCopy).
     require('./services/documentLibraryService').backfillDbCopies(getDb())
