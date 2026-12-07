@@ -105,7 +105,7 @@ function drawTable(doc, { columns, rows, cellValues, left, pageTop, pageBottom, 
     let effectiveMaxLines = maxLines;
     if (doc.y + h > pageBottom) {
       doc.addPage();
-      doc.y = pageTop;
+      doc.y = doc.page.margins.top; // the new page's own top (a repeating letterhead may have moved it down)
       drawHeader();
       if (h > usablePageHeight) {
         // A single row too tall even for a fresh page — clamp once, never loop. Critically, drawRowCells()

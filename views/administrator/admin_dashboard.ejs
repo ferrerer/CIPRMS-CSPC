@@ -14,7 +14,7 @@
     <link href="/velzon/assets/css/icons.min.css" rel="stylesheet" />
     <link href="/velzon/assets/css/app.min.css" rel="stylesheet" />
     <link href="/velzon/assets/css/custom.min.css" rel="stylesheet" />
-    <link href="/velzon/assets/css/ciprms-bridge.css?v=20260925d" rel="stylesheet" />
+    <link href="/velzon/assets/css/ciprms-bridge.css?v=20261207a" rel="stylesheet" />
     <link href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" rel="stylesheet">
     <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
     <style>
@@ -682,7 +682,7 @@
                                 <div class="col-xl-12">
                                     <div class="card shadow-none border mb-4" id="acc-dash-card">
                                         <div class="card-header align-items-center d-flex flex-wrap gap-2 bg-transparent">
-                                            <h4 class="card-title mb-0 flex-grow-1"><i class="ri-award-line me-2 text-primary"></i>International Accreditation Monitoring</h4>
+                                            <h4 class="card-title mb-0 flex-grow-1"><i class="ri-award-line me-2 text-primary"></i>Rankings, Ratings &amp; Accreditations</h4>
                                             <a class="btn btn-soft-primary btn-sm" href="<%= (typeof user !== 'undefined' && user && user.role === 'Staff') ? '/staff/lifecycle' : '/lifecycle' %>?tab=accreditation">View all <i class="ri-arrow-right-line ms-1"></i></a>
                                         </div>
                                         <div class="card-body">
@@ -1190,7 +1190,7 @@
                     rows = (Array.isArray(rows) ? rows : []).filter(function (r) { return !r.archived; });   // archived records don't count
                     var inProg = ['Planned', 'Applied', 'Under Assessment'];
                     var n = {
-                        accredited: rows.filter(function (r) { return r.displayStatus === 'Accredited' || r.displayStatus === 'Expiring Soon'; }).length,
+                        accredited: rows.filter(function (r) { return r.displayStatus === 'Granted / Active' || r.displayStatus === 'Expiring Soon'; }).length,
                         progress: rows.filter(function (r) { return inProg.indexOf(r.displayStatus) !== -1; }).length,
                         expiring: rows.filter(function (r) { return r.displayStatus === 'Expiring Soon'; }).length,
                         expired: rows.filter(function (r) { return r.displayStatus === 'Expired'; }).length
@@ -1199,7 +1199,7 @@
                         return '<div class="accd-tile"><span class="accd-ico ' + cls + '"><i class="' + icon + '"></i></span><div><div class="accd-num">' + num + '</div><div class="accd-lbl">' + lbl + '</div></div></div>';
                     }
                     var html = '<div class="accd-tiles mb-3">' +
-                        tile('ri-award-fill', 'bg-success-subtle text-success', n.accredited, 'Accredited') +
+                        tile('ri-award-fill', 'bg-success-subtle text-success', n.accredited, 'Granted / Active') +
                         tile('ri-loader-4-line', 'bg-primary-subtle text-primary', n.progress, 'In progress') +
                         tile('ri-alarm-warning-line', 'bg-warning-subtle text-warning', n.expiring, 'Expiring ≤ 90 days') +
                         tile('ri-close-circle-line', 'bg-danger-subtle text-danger', n.expired, 'Expired') + '</div>';

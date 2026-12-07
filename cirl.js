@@ -5641,11 +5641,77 @@ function filterByStartDateInRange(docs, from, to) {
 // before. Deliberately a single pre-built STRING, not a data object this function would have to interpret:
 // renderTablePdf() is shared/generic by design (title/columns/rows only), so computing what a summary means
 // stays the caller's own business logic, not something duplicated or guessed at in here.
+// ── Official CIRL letterhead + footer for generated PDF reports (2026-12-07) ──
+// Copies CIRL's own document template ("Rankings, Ratings and Accreditations"): centred CSPC logo, school
+// name, campus, office name, then a blue-and-yellow rule; the footer repeats the contact line above a
+// yellow-and-blue rule, the quality logos and the motto. Pages using it need CIRL_PDF_FOOTER_SPACE as
+// their bottom margin so content stops above the footer.
+const CIRL_PDF_BLUE = '#1565c0';
+const CIRL_PDF_YELLOW = '#f5b800';
+const CIRL_PDF_FOOTER_SPACE = 100;
+function drawCirlLetterhead(doc) {
+  const left = doc.page.margins.left;
+  const width = doc.page.width - doc.page.margins.right - left;
+  const top = doc.page.margins.top;
+  const LOGO = 44;
+  try { doc.image(path.join(__dirname, 'public', 'images', 'cspc.PNG'), left + (width - LOGO) / 2, top, { width: LOGO, height: LOGO }); } catch (e) { /* optional */ }
+  doc.font('Helvetica-Bold').fontSize(11).fillColor('#000')
+    .text('CAMARINES SUR POLYTECHNIC COLLEGES', left, top + LOGO + 5, { width, align: 'center' });
+  doc.font('Helvetica').fontSize(9.5).fillColor('#000').text('Nabua, Camarines Sur', left, doc.y, { width, align: 'center' });
+  doc.font('Helvetica-Bold').fontSize(9.5).text('CENTER FOR INTERNATIONAL RELATIONS AND LINKAGES', left, doc.y + 9, { width, align: 'center' });
+  const ruleY = doc.y + 5;
+  doc.rect(left, ruleY, width * 0.7, 3.5).fill(CIRL_PDF_BLUE);
+  doc.rect(left + width * 0.7, ruleY, width * 0.3, 3.5).fill(CIRL_PDF_YELLOW);
+  doc.fillColor('#000').strokeColor('#000').lineWidth(1);
+  doc.x = left;
+  doc.y = ruleY + 14;
+  return doc.y;
+}
+// First page + every page added later (like the template, each page carries the letterhead). The new page's
+// top margin moves below the letterhead, so code that starts a page at doc.page.margins.top lands under it.
+function startCirlLetterhead(doc) {
+  drawCirlLetterhead(doc);
+  doc.on('pageAdded', () => {
+    drawCirlLetterhead(doc);
+    doc.page.margins.top = doc.y - 4;
+  });
+  return doc.y;
+}
+function drawCirlFooter(doc, pageNo, pageCount) {
+  const savedBottom = doc.page.margins.bottom;
+  doc.page.margins.bottom = 0; // writing below the printable area must not trigger an automatic new page
+  const left = doc.page.margins.left;
+  const width = doc.page.width - doc.page.margins.right - left;
+  const y = doc.page.height - CIRL_PDF_FOOTER_SPACE + 18;
+  doc.font('Helvetica').fontSize(8.5).fillColor('#000')
+    .text('Telephone No. (054) 288-4421 to 23 local 206/', left, y, { width: width / 2, lineBreak: false })
+    .text('Email: cspcinternational@cspc.edu.ph', left + width / 2, y, { width: width / 2, align: 'right', lineBreak: false });
+  const ruleY = y + 13;
+  doc.rect(left, ruleY, width * 0.3, 3.5).fill(CIRL_PDF_YELLOW);
+  doc.rect(left + width * 0.3, ruleY, width * 0.7, 3.5).fill(CIRL_PDF_BLUE);
+  const LOGO_H = 26, GAP = 8;
+  const logos = ['PQA.JPG', 'TUV.png', 'QS.png'];
+  let x = left + (width - (logos.length * LOGO_H + (logos.length - 1) * GAP)) / 2;
+  logos.forEach((f) => {
+    try { doc.image(path.join(__dirname, 'public', 'images', f), x, ruleY + 8, { fit: [LOGO_H, LOGO_H], align: 'center', valign: 'center' }); } catch (e) { /* optional */ }
+    x += LOGO_H + GAP;
+  });
+  const mottoY = ruleY + 8 + LOGO_H + 5;
+  doc.font('Times-Italic').fontSize(9).fillColor('#333')
+    .text('Bridging Excellence, Engaging the World, Transforming Lives.', left, mottoY, { width, align: 'center', lineBreak: false });
+  if (pageCount > 1) {
+    doc.font('Helvetica').fontSize(7.5).fillColor('#888')
+      .text(`Page ${pageNo} of ${pageCount}`, left, mottoY + 1, { width, align: 'right', lineBreak: false });
+  }
+  doc.fillColor('#000');
+  doc.page.margins.bottom = savedBottom;
+}
+
 function renderTablePdf(res, { title, filename, subtitle, columns, rows, summaryLine }) {
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `attachment; filename="${filename}.pdf"`);
 
-  const doc = new PDFDocument({ margin: 40, size: 'A4', layout: 'landscape' });
+  const doc = new PDFDocument({ margins: { top: 40, left: 40, right: 40, bottom: CIRL_PDF_FOOTER_SPACE }, size: 'A4', layout: 'landscape', bufferPages: true });
   // A mid-stream failure (PDFKit internal error, or the client disconnecting
   // before the download finishes) fires as an 'error' event on these streams,
   // not a thrown exception — uncaught, that crashes the process. Closes S14
@@ -5672,38 +5738,7 @@ function renderTablePdf(res, { title, filename, subtitle, columns, rows, summary
   const left = doc.page.margins.left;
   const right = doc.page.width - doc.page.margins.right;
   const contentWidth = right - left;
-  const cspcLogoPath = path.join(__dirname, 'public', 'images', 'cspc.PNG');
-  const pqaLogoPath = path.join(__dirname, 'public', 'images', 'PQA.JPG');
-  const tuvLogoPath = path.join(__dirname, 'public', 'images', 'TUV.png');
-  const qsLogoPath = path.join(__dirname, 'public', 'images', 'QS.png');
-  const LOGO_SIZE = 50;
-  const headerTop = doc.page.margins.top;
-  // Left: CSPC logo only
-  try { doc.image(cspcLogoPath, left, headerTop, { width: LOGO_SIZE, height: LOGO_SIZE }); } catch (e) { /* optional */ }
-  // Right: PQA, TUV, QS accreditation logos
-  const rightLogoSize = 50;
-  const rightLogoX = right - (rightLogoSize * 3 + 8);
-  try { doc.image(pqaLogoPath, rightLogoX, headerTop + 10, { width: rightLogoSize, height: rightLogoSize }); } catch (e) { /* optional */ }
-  try { doc.image(tuvLogoPath, rightLogoX + rightLogoSize + 4, headerTop + 10, { width: rightLogoSize, height: rightLogoSize }); } catch (e) { /* optional */ }
-  try { doc.image(qsLogoPath, rightLogoX + (rightLogoSize + 4) * 2, headerTop + 10, { width: rightLogoSize, height: rightLogoSize }); } catch (e) { /* optional */ }
-  // Center text block
-  const centerX = left + LOGO_SIZE + 8;
-  const centerW = rightLogoX - centerX - 8;
-  doc.font('Helvetica-Bold').fontSize(12).fillColor('#000')
-    .text('CAMARINES SUR POLYTECHNIC COLLEGES', centerX, headerTop, { width: centerW, align: 'center' });
-  doc.font('Helvetica').fontSize(8.5)
-    .text('Nabua, Camarines Sur', centerX, doc.y, { width: centerW, align: 'center' });
-  doc.font('Helvetica').fontSize(8)
-    .text('Telephone No. (054) 288-4421 to 23 local 206', centerX, doc.y, { width: centerW, align: 'center' });
-  doc.font('Helvetica').fontSize(8).fillColor('#0a58ca')
-    .text('cspcinternational@cspc.edu.ph', centerX, doc.y, { width: centerW, align: 'center' });
-  doc.font('Helvetica-Bold').fontSize(10).fillColor('#000')
-    .text('CENTER FOR INTERNATIONAL RELATIONS AND LINKAGES', centerX, doc.y, { width: centerW, align: 'center' });
-  doc.y = Math.max(doc.y, headerTop + LOGO_SIZE) + 6;
-  // Blue underline separator
-  doc.moveTo(left, doc.y).lineTo(right, doc.y).lineWidth(2.5).strokeColor('#0a58ca').stroke();
-  doc.lineWidth(1).strokeColor('#000');
-  doc.moveDown(0.6);
+  startCirlLetterhead(doc);
 
   doc.fontSize(14).font('Helvetica-Bold').fillColor('#000').text(title, { align: 'center' });
   doc.moveDown(0.3);
@@ -5774,7 +5809,7 @@ function renderTablePdf(res, { title, filename, subtitle, columns, rows, summary
       const h = Math.max(16, ...heights) + PAD_Y * 2;
       if (doc.y + h > pageBottom) {
         doc.addPage();
-        doc.y = pageTop;
+        doc.y = doc.page.margins.top; // below the repeated letterhead
         drawHeader();
       }
       const y = doc.y;
@@ -5795,6 +5830,11 @@ function renderTablePdf(res, { title, filename, subtitle, columns, rows, summary
     });
   }
 
+  const range = doc.bufferedPageRange();
+  for (let i = range.start; i < range.start + range.count; i++) {
+    doc.switchToPage(i);
+    drawCirlFooter(doc, i - range.start + 1, range.count);
+  }
   doc.end();
 }
 
@@ -6091,7 +6131,7 @@ function renderPartnershipReportPdf(res, { title, docs, periodLabel, generatedBy
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `attachment; filename="${safeFilename(title)}.pdf"`);
 
-  const doc = new PDFDocument({ margin: 36, size: 'A4', bufferPages: true });
+  const doc = new PDFDocument({ margins: { top: 36, left: 36, right: 36, bottom: CIRL_PDF_FOOTER_SPACE }, size: 'A4', bufferPages: true });
   doc.on('error', (err) => {
     console.error('❌ Partnership report PDF generation error:', err);
     if (!res.headersSent) res.status(500).json({ error: 'Unable to generate the PDF right now. Please try again.' });
@@ -6115,33 +6155,7 @@ function renderPartnershipReportPdf(res, { title, docs, periodLabel, generatedBy
   function drawLetterhead() {
     const top = doc.page.margins.top;
     doc.y = top;
-    const LOGO_SIZE = 50;
-    // Left: CSPC logo only
-    try { doc.image(cspcLogoPath, left, top, { width: LOGO_SIZE, height: LOGO_SIZE }); } catch (e) { /* optional */ }
-    // Right: PQA, TUV, QS accreditation logos
-    const rightLogoSize = 30;
-    const rightLogoX = right - (rightLogoSize * 3 + 8);
-    try { doc.image(pqaLogoPath, rightLogoX, top + 10, { width: rightLogoSize, height: rightLogoSize }); } catch (e) { /* optional */ }
-    try { doc.image(tuvLogoPath, rightLogoX + rightLogoSize + 4, top + 10, { width: rightLogoSize, height: rightLogoSize }); } catch (e) { /* optional */ }
-    try { doc.image(qsLogoPath, rightLogoX + (rightLogoSize + 4) * 2, top + 10, { width: rightLogoSize, height: rightLogoSize }); } catch (e) { /* optional */ }
-    // Center text block
-    const centerX = left + LOGO_SIZE + 8;
-    const centerW = rightLogoX - centerX - 8;
-    doc.font('Helvetica-Bold').fontSize(12).fillColor('#000')
-      .text('CAMARINES SUR POLYTECHNIC COLLEGES', centerX, top, { width: centerW, align: 'center' });
-    doc.font('Helvetica').fontSize(8.5)
-      .text('Nabua, Camarines Sur', centerX, doc.y, { width: centerW, align: 'center' });
-    doc.font('Helvetica').fontSize(8)
-      .text('Telephone No. (054) 288-4421 to 23 local 206', centerX, doc.y, { width: centerW, align: 'center' });
-    doc.font('Helvetica').fontSize(8).fillColor('#0a58ca')
-      .text('cspcinternational@cspc.edu.ph', centerX, doc.y, { width: centerW, align: 'center' });
-    doc.font('Helvetica-Bold').fontSize(10).fillColor('#000')
-      .text('CENTER FOR INTERNATIONAL RELATIONS AND LINKAGES', centerX, doc.y, { width: centerW, align: 'center' });
-    doc.y = Math.max(doc.y, top + LOGO_SIZE) + 6;
-    // Blue separator line
-    doc.moveTo(left, doc.y).lineTo(right, doc.y).lineWidth(2.5).strokeColor('#0a58ca').stroke();
-    doc.lineWidth(1).strokeColor('#000');
-    doc.moveDown(0.7);
+    startCirlLetterhead(doc);
 
     doc.font('Helvetica-Bold').fontSize(15).text(title.toUpperCase(), left, doc.y, { width: contentWidth, align: 'center' });
     doc.moveDown(0.4);
@@ -6329,11 +6343,7 @@ function renderPartnershipReportPdf(res, { title, docs, periodLabel, generatedBy
     const savedBM2 = doc.page.margins.bottom;
     for (let i = range2.start; i < range2.start + range2.count; i++) {
       doc.switchToPage(i);
-      doc.page.margins.bottom = 0;
-      const footerY = doc.page.height - savedBM2 + 10;
-      doc.font('Helvetica').fontSize(7.5).fillColor('#888')
-        .text('CIPRMS — CSPC Center for International Relations and Linkages', left, footerY, { width: contentWidth / 2, lineBreak: false })
-        .text(`Page ${i - range2.start + 1} of ${range2.count}`, left + contentWidth / 2, footerY, { width: contentWidth / 2, align: 'right', lineBreak: false });
+      drawCirlFooter(doc, i - range2.start + 1, range2.count);
       doc.page.margins.bottom = savedBM2;
     }
     doc.end();
@@ -6427,11 +6437,7 @@ function renderPartnershipReportPdf(res, { title, docs, periodLabel, generatedBy
   const savedBottomMargin = doc.page.margins.bottom;
   for (let i = range.start; i < range.start + range.count; i++) {
     doc.switchToPage(i);
-    doc.page.margins.bottom = 0;
-    const footerY = doc.page.height - savedBottomMargin + 10;
-    doc.font('Helvetica').fontSize(7.5).fillColor('#888')
-      .text('CIPRMS — CSPC Center for International Relations and Linkages', left, footerY, { width: contentWidth / 2, lineBreak: false })
-      .text(`Page ${i - range.start + 1} of ${range.count}`, left + contentWidth / 2, footerY, { width: contentWidth / 2, align: 'right', lineBreak: false });
+    drawCirlFooter(doc, i - range.start + 1, range.count);
     doc.page.margins.bottom = savedBottomMargin;
   }
 
@@ -7166,7 +7172,7 @@ function renderComparisonReportPdf(res, { title, groupA, groupB, groupADocs, gro
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `attachment; filename="${safeFilename(title)}.pdf"`);
 
-  const doc = new PDFDocument({ margin: 36, size: 'A4', layout: 'landscape', bufferPages: true });
+  const doc = new PDFDocument({ margins: { top: 36, left: 36, right: 36, bottom: CIRL_PDF_FOOTER_SPACE }, size: 'A4', layout: 'landscape', bufferPages: true });
   doc.on('error', (err) => {
     console.error('❌ Comparison Report PDF error:', err);
     if (!res.headersSent) res.status(500).json({ error: 'Unable to generate the comparison PDF right now. Please try again.' });
@@ -7186,27 +7192,7 @@ function renderComparisonReportPdf(res, { title, groupA, groupB, groupADocs, gro
   const qsLogoPath = path.join(__dirname, 'public', 'images', 'QS.png');
 
   // ── Letterhead ──
-  const LOGO_SIZE = 48;
-  const top = doc.page.margins.top;
-  doc.y = top;
-  try { doc.image(cspcLogoPath, left, top, { width: LOGO_SIZE, height: LOGO_SIZE }); } catch (e) { /* optional */ }
-  const rLS = 28;
-  const rLX = right - (rLS * 3 + 8);
-  try { doc.image(pqaLogoPath, rLX, top + 10, { width: rLS, height: rLS }); } catch (e) { /* optional */ }
-  try { doc.image(tuvLogoPath, rLX + rLS + 4, top + 10, { width: rLS, height: rLS }); } catch (e) { /* optional */ }
-  try { doc.image(qsLogoPath, rLX + (rLS + 4) * 2, top + 10, { width: rLS, height: rLS }); } catch (e) { /* optional */ }
-
-  const cX = left + LOGO_SIZE + 8;
-  const cW = rLX - cX - 8;
-  doc.font('Helvetica-Bold').fontSize(11).fillColor('#000').text('CAMARINES SUR POLYTECHNIC COLLEGES', cX, top, { width: cW, align: 'center' });
-  doc.font('Helvetica').fontSize(8.5).text('Nabua, Camarines Sur', cX, doc.y, { width: cW, align: 'center' });
-  doc.font('Helvetica').fontSize(7.5).text('Telephone No. (054) 288-4421 to 23 local 206', cX, doc.y, { width: cW, align: 'center' });
-  doc.font('Helvetica').fontSize(7.5).fillColor('#0a58ca').text('cspcinternational@cspc.edu.ph', cX, doc.y, { width: cW, align: 'center' });
-  doc.font('Helvetica-Bold').fontSize(9.5).fillColor('#000').text('CENTER FOR INTERNATIONAL RELATIONS AND LINKAGES', cX, doc.y, { width: cW, align: 'center' });
-  doc.y = Math.max(doc.y, top + LOGO_SIZE) + 6;
-  doc.moveTo(left, doc.y).lineTo(right, doc.y).lineWidth(2.5).strokeColor('#0a58ca').stroke();
-  doc.lineWidth(1).strokeColor('#000');
-  doc.moveDown(0.6);
+  startCirlLetterhead(doc);
 
   doc.font('Helvetica-Bold').fontSize(14).fillColor('#000').text(title.toUpperCase(), left, doc.y, { width: contentWidth, align: 'center' });
   doc.moveDown(0.3);
@@ -7383,11 +7369,7 @@ function renderComparisonReportPdf(res, { title, groupA, groupB, groupADocs, gro
   const savedBM = doc.page.margins.bottom;
   for (let i = range.start; i < range.start + range.count; i++) {
     doc.switchToPage(i);
-    doc.page.margins.bottom = 0;
-    const footerY = doc.page.height - savedBM + 10;
-    doc.font('Helvetica').fontSize(7.5).fillColor('#888')
-      .text('CIPRMS — CSPC Center for International Relations and Linkages', left, footerY, { width: contentWidth / 2, lineBreak: false })
-      .text(`Page ${i - range.start + 1} of ${range.count}`, left + contentWidth / 2, footerY, { width: contentWidth / 2, align: 'right', lineBreak: false });
+    drawCirlFooter(doc, i - range.start + 1, range.count);
     doc.page.margins.bottom = savedBM;
   }
   doc.end();
@@ -7958,7 +7940,7 @@ function renderMultiComparisonReportPdf(res, { title, results, periodLabel, gene
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `attachment; filename="${safeFilename(title)}.pdf"`);
 
-  const doc = new PDFDocument({ margin: 36, size: 'A4', layout: 'landscape', bufferPages: true });
+  const doc = new PDFDocument({ margins: { top: 36, left: 36, right: 36, bottom: CIRL_PDF_FOOTER_SPACE }, size: 'A4', layout: 'landscape', bufferPages: true });
   doc.on('error', (err) => {
     console.error('❌ Multi-comparison PDF error:', err);
     if (!res.headersSent) res.status(500).json({ error: 'Unable to generate the comparison PDF right now. Please try again.' });
@@ -7972,18 +7954,7 @@ function renderMultiComparisonReportPdf(res, { title, results, periodLabel, gene
   const contentWidth = right - left;
   const now = new Date().toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 
-  const cspcLogoPath = path.join(__dirname, 'public', 'images', 'cspc.PNG');
-  const top = doc.page.margins.top;
-  doc.y = top;
-  try { doc.image(cspcLogoPath, left, top, { width: 48, height: 48 }); } catch (e) { /* optional */ }
-  const cX = left + 48 + 8;
-  const cW = contentWidth - 56;
-  doc.font('Helvetica-Bold').fontSize(11).fillColor('#000').text('CAMARINES SUR POLYTECHNIC COLLEGES', cX, top, { width: cW, align: 'center' });
-  doc.font('Helvetica-Bold').fontSize(9.5).text('CENTER FOR INTERNATIONAL RELATIONS AND LINKAGES', cX, doc.y, { width: cW, align: 'center' });
-  doc.y = Math.max(doc.y, top + 48) + 6;
-  doc.moveTo(left, doc.y).lineTo(right, doc.y).lineWidth(2.5).strokeColor('#0a58ca').stroke();
-  doc.lineWidth(1).strokeColor('#000');
-  doc.moveDown(0.6);
+  startCirlLetterhead(doc);
 
   doc.font('Helvetica-Bold').fontSize(14).fillColor('#000').text(title.toUpperCase(), left, doc.y, { width: contentWidth, align: 'center' });
   doc.moveDown(0.3);
@@ -8192,11 +8163,7 @@ function renderMultiComparisonReportPdf(res, { title, results, periodLabel, gene
   const savedBM = doc.page.margins.bottom;
   for (let i = range.start; i < range.start + range.count; i++) {
     doc.switchToPage(i);
-    doc.page.margins.bottom = 0;
-    const footerY = doc.page.height - savedBM + 10;
-    doc.font('Helvetica').fontSize(7.5).fillColor('#888')
-      .text('CIPRMS — CSPC Center for International Relations and Linkages', left, footerY, { width: contentWidth / 2, lineBreak: false })
-      .text(`Page ${i - range.start + 1} of ${range.count}`, left + contentWidth / 2, footerY, { width: contentWidth / 2, align: 'right', lineBreak: false });
+    drawCirlFooter(doc, i - range.start + 1, range.count);
     doc.page.margins.bottom = savedBM;
   }
   doc.end();
@@ -8566,43 +8533,46 @@ const MODULE_REPORTS = {
     let rows = (await db.collection('accreditations').find(q.archived === 'true' ? { archived: true } : { archived: { $ne: true } })
       .sort({ validUntil: 1, createdAt: -1 }).toArray()).map(a => accreditationView(a, now));
     const s = String(q.q || '').trim().toLowerCase();
-    if (s) rows = rows.filter(r => [r.body, r.program, r.unit, r.level, r.notes, r.nextStep].join(' ').toLowerCase().includes(s));
+    if (s) rows = rows.filter(r => [r.body, r.program, r.unit, r.level, r.highlights, r.notes, r.nextStep].join(' ').toLowerCase().includes(s));
     if (q.scope) rows = rows.filter(r => (r.scope || 'International') === q.scope);
-    if (q.status) rows = rows.filter(r => r.displayStatus === q.status);
+    if (q.rtype) rows = rows.filter(r => r.type === q.rtype);
+    if (q.status) rows = rows.filter(r => r.displayStatus === normalizeAccreditationStatus(q.status));
     const IN_PROGRESS = ['Planned', 'Applied', 'Under Assessment'];
     const TILES = {
-      accredited: ['Accredited (valid)', r => r.displayStatus === 'Accredited' || r.displayStatus === 'Expiring Soon'],
+      accredited: ['Granted / Active (valid)', r => r.displayStatus === ACCREDITATION_GRANTED || r.displayStatus === 'Expiring Soon'],
       progress: ['In progress', r => IN_PROGRESS.includes(r.displayStatus)],
       expiring: ['Expiring ≤ 90 days', r => r.displayStatus === 'Expiring Soon'],
       expired: ['Expired', r => r.displayStatus === 'Expired']
     };
     if (TILES[q.tile]) rows = rows.filter(TILES[q.tile][1]);
     return {
-      title: 'Accreditation Monitoring Report', filename: 'Accreditation_Monitoring_Report',
-      filters: [['Records', q.archived === 'true' ? 'Archived' : 'Active'], ['Scope', q.scope], ['Status', q.status], ['Showing', TILES[q.tile] ? TILES[q.tile][0] : ''], ['Search', q.q]],
+      title: 'Rankings, Ratings & Accreditations Report', filename: 'Rankings_Ratings_Accreditations_Report',
+      filters: [['Records', q.archived === 'true' ? 'Archived' : 'Active'], ['Type', q.rtype], ['Scope', q.scope], ['Status', q.status], ['Showing', TILES[q.tile] ? TILES[q.tile][0] : ''], ['Search', q.q]],
       cards: [
-        { label: 'Total Accreditations', color: 'primary', count: (rr) => rr.length },
-        { label: 'Accredited (valid)', color: 'success', count: (rr) => rr.filter(x => x.status === 'Accredited' || x.status === 'Expiring Soon').length },
+        { label: 'Total Records', color: 'primary', count: (rr) => rr.length },
+        { label: 'Granted / Active (valid)', color: 'success', count: (rr) => rr.filter(x => x.status === ACCREDITATION_GRANTED || x.status === 'Expiring Soon').length },
         { label: 'In Progress', color: 'info', count: (rr) => rr.filter(x => IN_PROGRESS.includes(x.status)).length },
         { label: 'Expiring / Expired', color: 'danger', count: (rr) => rr.filter(x => x.status === 'Expiring Soon' || x.status === 'Expired').length }
       ],
       columns: [
         { key: 'n', label: '#', width: 22, align: 'center' },
-        { key: 'body', label: 'Accrediting Body', width: 120 },
-        { key: 'title', label: 'Program / Scope', width: 150 },
+        { key: 'body', label: 'Awarding Body / System', width: 120 },
+        { key: 'rtype', label: 'Type', width: 70 },
+        { key: 'title', label: 'Program / Scope', width: 130 },
         { key: 'unit', label: 'College / Unit', width: 90 },
         { key: 'scope', label: 'Scope', width: 60, align: 'center' },
-        { key: 'level', label: 'Level / Result', width: 90 },
+        { key: 'level', label: 'Standing / Rating', width: 90 },
+        { key: 'highlights', label: 'Key Highlights', width: 170 },
         { key: 'status', label: 'Status', width: 70, align: 'center' },
         { key: 'validUntil', label: 'Valid Until', width: 66, align: 'center' },
         { key: 'daysLeft', label: 'Days Left', width: 46, align: 'center' },
         { key: 'nextStep', label: 'Next Step', width: 120 }
       ],
       rows: rows.map((r, i) => ({
-        n: i + 1, body: r.body || '', title: r.program || '', unit: r.unit || '', scope: r.scope || 'International', level: r.level || '',
+        n: i + 1, body: r.body || '', rtype: r.type || '', title: r.program || '', unit: r.unit || '', scope: r.scope || 'International', level: r.level || '', highlights: r.highlights || '',
         status: r.displayStatus || '', validUntil: reportDate(r.validUntil), daysLeft: r.daysLeft == null ? '' : r.daysLeft, nextStep: r.nextStep || ''
       })),
-      wrapKeys: ['title', 'nextStep']
+      wrapKeys: ['title', 'highlights', 'nextStep']
     };
   },
 
@@ -8691,7 +8661,7 @@ app.get('/api/reports/module/:kind/:format', requireStaffAccess, async (req, res
   const format = req.params.format;
   if (!build || !['pdf', 'excel', 'preview'].includes(format)) return res.status(404).json({ error: 'Unknown report.' });
   const q = {};
-  for (const k of ['folder', 'type', 'tag', 'search', 'acknowledgedOnly', 'status', 'q', 'scope', 'tile', 'unit', 'atype', 'archived']) {
+  for (const k of ['folder', 'type', 'tag', 'search', 'acknowledgedOnly', 'status', 'q', 'scope', 'tile', 'unit', 'atype', 'rtype', 'archived']) {
     const v = safeQueryString(req.query[k]);
     if (v) q[k] = v.slice(0, 200);
   }
@@ -12686,7 +12656,22 @@ async function retireAchievementDocument(db, achievement, newDocumentId) {
 // each from application to expiry. Kept separate from Institutional Achievements (those are finished results).
 // The shown status is computed: an "Accredited" record whose valid-until date has passed shows as Expired,
 // and one ending within 90 days as Expiring Soon (same 90-day window as partnerships).
-const ACCREDITATION_STATUSES = ['Planned', 'Applied', 'Under Assessment', 'Accredited', 'Not Granted', 'Withdrawn'];
+// 2026-12-07: "Accredited" became "Granted / Active" so the status also reads right for rankings, ratings,
+// awards and memberships. Records saved earlier as "Accredited" are read (and re-saved) as the new name.
+const ACCREDITATION_GRANTED = 'Granted / Active';
+const ACCREDITATION_STATUSES = ['Planned', 'Applied', 'Under Assessment', ACCREDITATION_GRANTED, 'Not Granted', 'Withdrawn'];
+function normalizeAccreditationStatus(s) { return s === 'Accredited' ? ACCREDITATION_GRANTED : s; }
+// What kind of recognition a record is — the sections of CIRL's "Rankings, Ratings and Accreditations" document.
+const ACCREDITATION_TYPES = ['Ranking', 'Rating', 'Accreditation / Certification', 'Award / Recognition', 'Network / Membership'];
+// Records saved before the Type field existed get one from their awarding body's name.
+function inferAccreditationType(body) {
+  const b = String(body || '');
+  if (/network|membership|aun-qa|\bauap\b|\bp2a\b|passage to asean/i.test(b)) return 'Network / Membership';
+  if (/award|recognition|\bpqa\b/i.test(b)) return 'Award / Recognition';
+  if (/\bstars?\b|rating/i.test(b)) return 'Rating';
+  if (/rank|greenmetric|wuri|edurank|unirank|times higher/i.test(b)) return 'Ranking';
+  return 'Accreditation / Certification';
+}
 const ACCREDITATION_SCOPES = ['International', 'Local'];
 const ACCREDITATION_EXPIRING_DAYS = 90;
 
@@ -12696,12 +12681,14 @@ function accreditationView(a, now = new Date()) {
     const end = new Date(String(a.validUntil).slice(0, 10) + 'T23:59:59');
     if (!isNaN(end)) daysLeft = Math.ceil((end - now) / 86400000);
   }
-  let displayStatus = a.status;
-  if (a.status === 'Accredited' && daysLeft !== null) {
+  const status = normalizeAccreditationStatus(a.status);
+  const type = ACCREDITATION_TYPES.includes(a.type) ? a.type : inferAccreditationType(a.body);
+  let displayStatus = status;
+  if (status === ACCREDITATION_GRANTED && daysLeft !== null) {
     if (daysLeft < 0) displayStatus = 'Expired';
     else if (daysLeft <= ACCREDITATION_EXPIRING_DAYS) displayStatus = 'Expiring Soon';
   }
-  return { ...a, daysLeft, displayStatus };
+  return { ...a, status, type, daysLeft, displayStatus };
 }
 
 function validateAccreditationInput(body) {
@@ -12711,26 +12698,83 @@ function validateAccreditationInput(body) {
     body: str(body.body, 200),
     program: str(body.program, 300),
     unit: str(body.unit, 100),
+    type: ACCREDITATION_TYPES.includes(body.type) ? body.type : inferAccreditationType(body.body),
     scope: ACCREDITATION_SCOPES.includes(body.scope) ? body.scope : 'International',
     level: str(body.level, 200),
-    status: str(body.status, 40),
+    status: normalizeAccreditationStatus(str(body.status, 40)),
     appliedDate: isoDate(body.appliedDate),
     grantedDate: isoDate(body.grantedDate),
     validUntil: isoDate(body.validUntil),
     nextStep: str(body.nextStep, 300),
     notes: str(body.notes, 2000),
+    highlights: str(body.highlights, 2000),
     link: str(body.link, 1000)
   };
-  if (!value.body) return { error: 'Enter the accrediting body (e.g. AUN-QA).' };
+  if (!value.body) return { error: 'Enter the awarding body / system (e.g. AACCUP Institutional Accreditation).' };
   if (!value.program) return { error: 'Enter what is being accredited (program, unit or the whole institution).' };
   if (!ACCREDITATION_STATUSES.includes(value.status)) return { error: 'Choose a status.' };
   if (value.link) {
     try { const u = new URL(value.link); if (u.protocol !== 'https:') return { error: 'The link must start with https://.' }; value.link = u.toString(); }
     catch { return { error: 'The link is not valid (it should start with https://).' }; }
   }
-  if (value.status === 'Accredited' && !value.validUntil) return { error: 'Enter the "Valid until" date for an accredited record.' };
+  // Only accreditations/certifications must carry an end date once granted; a ranking, rating, award or
+  // membership is often "current" or open-ended, so Valid until stays optional for those.
+  if (value.status === ACCREDITATION_GRANTED && value.type === 'Accreditation / Certification' && !value.validUntil) {
+    return { error: 'Enter the "Valid until" date for a granted accreditation / certification.' };
+  }
   return { value };
 }
+
+// ── Awarding Body / System list (2026-12-07) ──
+// The bodies in CIRL's "Rankings, Ratings and Accreditations" document are built in; Administrator/Staff can
+// add more with the "+" beside the field (stored in accreditationbodies, each with its Type).
+const ACCREDITATION_DEFAULT_BODIES = [
+  ['UI GreenMetric World University Rankings', 'Ranking'], ['WURI (World University Rankings for Innovation)', 'Ranking'],
+  ['THE (Times Higher Education Impact Rankings)', 'Ranking'], ['EduRank', 'Ranking'], ['QS Stars Rating System', 'Rating'],
+  ['AACCUP Institutional Accreditation', 'Accreditation / Certification'], ['AACCUP Program Accreditation', 'Accreditation / Certification'],
+  ['CHED SUC Leveling', 'Accreditation / Certification'], ['CHED RO V Lifelong Learning Award', 'Award / Recognition'],
+  ['Civil Service Commission (CSC)', 'Accreditation / Certification'], ['ISO Certification', 'Accreditation / Certification'],
+  ['Bureau of Immigration (BI)', 'Accreditation / Certification'], ['TESDA', 'Accreditation / Certification'],
+  ['Passage to ASEAN (P2A) (Philippine Chapter)', 'Network / Membership'],
+  ['AUN-QA (ASEAN University Network – Quality Assurance)', 'Network / Membership'],
+  ['AUAP (Association of Universities of Asia and the Pacific)', 'Network / Membership'],
+  ['AACCUP National Recognition', 'Award / Recognition'], ['Philippine Quality Award (PQA)', 'Award / Recognition'],
+  ['UniRank', 'Ranking'], ['ISO 9001:2008', 'Accreditation / Certification']
+].map(([name, type]) => ({ name, type, builtIn: true }));
+
+app.get('/api/accreditation-bodies', requireStaffAccess, async (req, res) => {
+  try {
+    const added = await getDb().collection('accreditationbodies').find({}).sort({ name: 1 }).toArray();
+    res.json(ACCREDITATION_DEFAULT_BODIES.concat(added.map((b) => ({ id: b.id, name: b.name, type: b.type, builtIn: false }))));
+  } catch (err) {
+    console.error('❌ Awarding bodies list error:', err);
+    res.status(500).json({ error: 'Unable to load the awarding bodies right now. Please try again.' });
+  }
+});
+
+app.post('/api/accreditation-bodies', requireStaffAccess, async (req, res) => {
+  try {
+    const name = String((req.body && req.body.name) || '').trim().replace(/\s+/g, ' ');
+    const type = ACCREDITATION_TYPES.includes(req.body && req.body.type) ? req.body.type : inferAccreditationType(name);
+    if (!name) return res.status(400).json({ error: 'Enter the name of the awarding body / system.' });
+    if (name.length > 200) return res.status(400).json({ error: 'The name must be 200 characters or fewer.' });
+    if (/[<>]/.test(name)) return res.status(400).json({ error: 'The name cannot contain < or >.' });
+    const builtIn = ACCREDITATION_DEFAULT_BODIES.find((b) => b.name.toLowerCase() === name.toLowerCase());
+    if (builtIn) return res.status(409).json({ error: `"${builtIn.name}" is already in the list.` });
+    const db = getDb();
+    const existing = await db.collection('accreditationbodies').findOne({ name: buildExactCaseInsensitiveMatch(name) });
+    if (existing) return res.status(409).json({ error: `"${existing.name}" is already in the list.` });
+    const body = await insertWithNextId(db.collection('accreditationbodies'), (id) => (
+      { id, name, type, createdAt: new Date().toISOString(), createdBy: req.session.user.name, createdByEmail: req.session.user.email }
+    ));
+    await logActivity(db, req.session.user, 'CREATE', `Awarding body added: ${name} (${type})`, { category: 'Accreditation', status: 'success' });
+    res.json({ success: true, body: { id: body.id, name: body.name, type: body.type, builtIn: false } });
+  } catch (err) {
+    if (err && err.code === 11000) return res.status(409).json({ error: 'That awarding body is already in the list.' });
+    console.error('❌ Add awarding body error:', err);
+    res.status(500).json({ error: 'Unable to add the awarding body right now. Please try again.' });
+  }
+});
 
 app.get('/api/accreditations', requireStaffAccess, async (req, res) => {
   try {

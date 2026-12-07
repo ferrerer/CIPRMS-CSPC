@@ -201,7 +201,8 @@ table.table-custom {
 }
 .filter-row input[type="text"],
 .filter-row input[type="search"],
-.filter-row select {
+/* .form-select dropdowns keep Bootstrap's own look (arrow, padding) — same as Monitoring (2026-12-07) */
+.filter-row select:not(.form-select) {
     border: 1px solid #ced4da;
     border-radius: .375rem;
     padding: .4rem .75rem;
@@ -212,7 +213,7 @@ table.table-custom {
     transition: border-color .15s;
 }
 .filter-row input:focus,
-.filter-row select:focus {
+.filter-row select:not(.form-select):focus {
     border-color: #405189;
     box-shadow: 0 0 0 2px rgba(64,81,137,.15);
 }
@@ -443,9 +444,15 @@ a:focus-visible {
 [data-bs-theme="dark"] .filter-row input[type="text"],
 [data-bs-theme="dark"] .filter-row input[type="search"],
 [data-bs-theme="dark"] .filter-row input:not([type]),
-[data-bs-theme="dark"] .filter-row select {
+[data-bs-theme="dark"] .filter-row select:not(.form-select) {
     border-color: rgba(255,255,255,.12);
     background: #262d3d;
+    color: var(--vz-body-color);
+}
+/* same dark tone for .form-select, but only the colour, so the dropdown arrow stays */
+[data-bs-theme="dark"] .filter-row select.form-select {
+    border-color: rgba(255,255,255,.12);
+    background-color: #262d3d;
     color: var(--vz-body-color);
 }
 [data-bs-theme="dark"] .filter-row input:focus,

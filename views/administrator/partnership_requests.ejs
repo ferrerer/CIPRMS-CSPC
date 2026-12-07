@@ -15,7 +15,7 @@
   <link href="/velzon/assets/css/icons.min.css" rel="stylesheet" />
   <link href="/velzon/assets/css/app.min.css" rel="stylesheet" />
   <link href="/velzon/assets/css/custom.min.css" rel="stylesheet" />
-  <link href="/velzon/assets/css/ciprms-bridge.css?v=20260925d" rel="stylesheet" />
+  <link href="/velzon/assets/css/ciprms-bridge.css?v=20261207a" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
   <style>
     /* ── Hero Banner ── */
@@ -142,8 +142,8 @@
     }
 
     /* Same size as the User Management search box and role filter (normal-size controls). */
-    .filter-row .form-control,
-    .filter-row .form-select {
+    /* the status dropdowns keep the standard select look, like Monitoring */
+    .filter-row .form-control {
       border-radius: 8px;
     }
 
@@ -1396,7 +1396,7 @@
               <div class="col-12">
                 <div class="cdrq-head"><span>Required Documents</span><span id="cdr-c-count"></span></div>
                 <div id="cdr-c-checklist"></div>
-                <div class="input-group input-group-sm mt-2">
+                <div class="input-group mt-2">
                   <input type="text" class="form-control" id="cdr-c-newreq" maxlength="300" aria-label="Add a required document" onkeydown="if(event.key==='Enter'){event.preventDefault();cdrAddRequirement();}">
                   <button type="button" class="btn btn-soft-primary" onclick="cdrAddRequirement()"><i class="ri-add-line me-1"></i>Add requirement</button>
                 </div>
@@ -3830,7 +3830,9 @@
     var REENTRY_TYPE = 'Re-entry Travel Form';
     var REENTRY_DEFAULT_DOCUMENTS = ['Travel Report / Narrative Report', 'Certificate of Appearance / Participation',
       'Passport Pages with Arrival Stamp and Boarding Passes', 'Liquidation Report with Official Receipts'];
-    var CDRQ = { items: [], files: {}, links: {}, types: null, pickKey: null };
+    // autoFrom: the request type whose preset filled CDRQ.items ('Re-entry Travel Form' or 'Activity'), so the preset
+    // is cleared again when the type changes — those documents belong only to that type (2026-12-07).
+    var CDRQ = { items: [], files: {}, links: {}, types: null, pickKey: null, autoFrom: null };
     function cdrqEsc(v) { return escapeHtml(v == null ? '' : String(v)); }
     function cdrqAttr(v) { return JSON.stringify(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
     function cdrqLoadTypes() {
@@ -3850,14 +3852,19 @@
       document.getElementById('cdr-c-title-wrap').className = isAct ? 'col-md-8' : 'col-12';
       if (isAct) cdrqLoadTypes();
       else document.getElementById('cdr-c-nature').value = '';
+      // Leaving the type that filled the list: drop its preset documents (and anything staged on them).
+      if (CDRQ.autoFrom && CDRQ.autoFrom !== type) {
+        [CDRQ.files, CDRQ.links].forEach(function (m) { Object.keys(m).forEach(function (k) { if (k) delete m[k]; }); });
+        CDRQ.items = []; CDRQ.autoFrom = null;
+      }
       // Re-entry Travel Form: start from its four documents (they can still be renamed by removing/adding).
-      if (isReentry && !CDRQ.items.length) CDRQ.items = REENTRY_DEFAULT_DOCUMENTS.slice();
+      if (isReentry && !CDRQ.items.length) { CDRQ.items = REENTRY_DEFAULT_DOCUMENTS.slice(); CDRQ.autoFrom = REENTRY_TYPE; }
     }
     function cdrqNatureChanged() {
       var t = (CDRQ.types || []).find(function (x) { return x.name === document.getElementById('cdr-c-nature').value; });
       if (!t) return;
       // Replace the list with this nature's documents, keeping anything already staged for a name that stays.
-      CDRQ.items = t.required.map(function (r) { return r.label; });
+      CDRQ.items = t.required.map(function (r) { return r.label; }); CDRQ.autoFrom = 'Activity';
       [CDRQ.files, CDRQ.links].forEach(function (m) { Object.keys(m).forEach(function (k) { if (k && CDRQ.items.indexOf(k) === -1) delete m[k]; }); });
       cdrqRender();
     }
@@ -3957,7 +3964,7 @@
     }
     function cdrqResetCreate() {
       document.getElementById('cdr-create-form').reset();
-      CDRQ.items = []; CDRQ.files = {}; CDRQ.links = {};
+      CDRQ.items = []; CDRQ.files = {}; CDRQ.links = {}; CDRQ.autoFrom = null;
       cdrqTypeChanged(); cdrqRender();
     }
     // One reference file → POST .../reference-documents with its requirement. A file the duplicate check holds is a

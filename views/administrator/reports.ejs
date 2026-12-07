@@ -15,7 +15,7 @@
     <link href="/velzon/assets/css/icons.min.css" rel="stylesheet" type="text/css" />
     <link href="/velzon/assets/css/app.min.css" rel="stylesheet" type="text/css" />
     <link href="/velzon/assets/css/custom.min.css" rel="stylesheet" type="text/css" />
-    <link href="/velzon/assets/css/ciprms-bridge.css?v=20260925d" rel="stylesheet" />
+    <link href="/velzon/assets/css/ciprms-bridge.css?v=20261207a" rel="stylesheet" />
     <!-- Shared Country option list (same one the Registry Add/Edit Partnership Country combobox uses) — backs
          the Custom Report Builder's Country filter below, so there is one country list in the app, not two. -->
     <script src="/velzon/assets/js/shared/country-options.js"></script>
@@ -2578,7 +2578,52 @@
             var list = document.getElementById('cmp-configs-list');
             list.insertAdjacentHTML('beforeend', renderConfigCardHtml(id, _cmpConfigIds.length - 1, prefill));
             attachCountrySearch('cmpcfg-' + id + '-country', 'cmpcfg-' + id + '-country-dropdown');
+            wireCmpAutoLabel(id);
             updateCmpButtonsState();
+        }
+
+        // Auto Label (2026-12-07): each comparison's Label follows its own filters — e.g. Status "Inactive" →
+        // "Inactive Report", plus Category / Agreement Type / Country / Unit / dates. Typing a Label yourself
+        // keeps it; clearing the box goes back to the automatic name.
+        var CMP_TYPE_WORD = {
+            'Summary': '', 'Active Partnerships': 'Active', 'Inactive Partnerships': 'Inactive',
+            'Expiring Soon': 'Expiring Soon', 'Expired Partnerships': 'Expired'
+        };
+        function cmpFmtDate(v) {
+            var d = v ? new Date(v + 'T00:00:00') : null;
+            return d && !isNaN(d) ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+        }
+        function buildCmpAutoLabel(id) {
+            function val(f) { var el = document.getElementById('cmpcfg-' + id + '-' + f); return el ? el.value.trim() : ''; }
+            var type = val('reportType') || 'Summary';
+            var statusWord = CMP_TYPE_WORD[type] || val('status');
+            var head = [statusWord, val('cat'), val('agtype')].filter(Boolean).join(' ');
+            var label = (head || 'Summary') + ' Report';
+            var extra = [val('country'), val('unit')].filter(Boolean);
+            var from = cmpFmtDate(val('dateFrom')), to = cmpFmtDate(val('dateTo'));
+            if (from && to) extra.push(from + ' – ' + to);
+            else if (from) extra.push('from ' + from);
+            else if (to) extra.push('until ' + to);
+            if (extra.length) label += ' — ' + extra.join(', ');
+            return label;
+        }
+        function wireCmpAutoLabel(id) {
+            var card = document.querySelector('[data-cmp-id="' + id + '"]');
+            var labelEl = document.getElementById('cmpcfg-' + id + '-label');
+            if (!card || !labelEl) return;
+            // every card starts on the automatic name (Comparison 1 too), so all labels follow their filters
+            labelEl.dataset.manual = '';
+            function refresh() { if (!labelEl.dataset.manual) labelEl.value = buildCmpAutoLabel(id); }
+            labelEl.addEventListener('input', function () {
+                labelEl.dataset.manual = labelEl.value.trim() ? '1' : '';
+            });
+            labelEl.addEventListener('blur', refresh);
+            ['change', 'input'].forEach(function (ev) {
+                card.addEventListener(ev, function (e) {
+                    if (e.target !== labelEl && e.target.id && e.target.id.indexOf('cmpcfg-' + id + '-') === 0) refresh();
+                });
+            });
+            refresh();
         }
 
         function removeComparisonConfig(id) {
@@ -2854,6 +2899,8 @@
             function selectValue(val) {
                 input.value = val;
                 closeDropdown();
+                // let listeners (e.g. a comparison card's auto Label) see the picked country
+                input.dispatchEvent(new Event('change', { bubbles: true }));
             }
             function openDropdown() {
                 if (blurTimer) { clearTimeout(blurTimer); blurTimer = null; }
