@@ -1934,6 +1934,10 @@ async function archivePartnerActivitiesPdf(db, res, partnership, activities, act
 // they themselves submitted (same `submittedByEmail` filter as
 // GET /api/requests/mine below).
 const REQUEST_REVIEWER_ROLES = ['Administrator', 'Staff'];
+// Oversight notifications (2026-12-08) — partnership expiring/expired alerts, new targets, new achievements — go to
+// Administrators only. CIRL Staff keep the notifications for the work they handle (requests, drafts, documents,
+// college activities, calendar and meetings).
+const ADMIN_NOTIFY_ROLES = ['Administrator'];
 
 // Duplicate-warning gate (2026-11) shared by every DIRECT (non-OCR) upload-to-Document-Library route:
 // POST /api/requests/:id/documents, POST /api/document-requests/:id/documents, POST
@@ -9826,7 +9830,7 @@ async function recomputePartnershipStatuses(db) {
     // redundant raw insert rather than leaving two divergent paths for the same event.
     for (const item of toNotify) {
       const isExpired = item.status === 'Expired';
-      await notifyUsers(db, REQUEST_REVIEWER_ROLES, {
+      await notifyUsers(db, ADMIN_NOTIFY_ROLES, {
         module: 'lifecycle',
         tag: 'Lifecycle',
         icon: isExpired ? 'ri-close-circle-line' : 'ri-alarm-warning-line',
@@ -9871,7 +9875,7 @@ function calculateDaysRemaining(endStr, now = new Date()) {
 
 async function getPartnershipEmailRecipients(db, partnership) {
   const reviewers = await db.collection('users').find({
-    role: { $in: REQUEST_REVIEWER_ROLES },
+    role: { $in: ADMIN_NOTIFY_ROLES },
     status: { $ne: 'Inactive' }
   }, { projection: { email: 1 } }).toArray();
 
@@ -12209,9 +12213,9 @@ app.get('/api/targets', requireStaffAccess, async (req, res) => {
 // the history can never disagree with the dashboard's Yearly Target card. Years shown: every year that has
 // a yearly target or at least one signed partnership, up to the current year (plus any future year that
 // already has a target). Also returns month-by-month running totals for the two-year comparison chart.
-app.get('/api/targets/history', requireStaffAccess, async (req, res) => {
-  try {
-    const db = getDb();
+// Year-by-year targets vs. signed partnerships — shared by the Target Monitoring page and its PDF export.
+async function buildTargetHistory(db) {
+  {
     const now = new Date();
     const thisYear = now.getFullYear();
     const [partnerships, targets] = await Promise.all([
@@ -12278,17 +12282,57 @@ app.get('/api/targets/history', requireStaffAccess, async (req, res) => {
     });
 
     const cur = rows.find(r => r.year === thisYear) || null;
-    res.json({
+    return {
       currentYear: thisYear,
       current: cur ? {
         year: thisYear, target: cur.target, achieved: cur.achieved, percent: cur.percent, result: cur.result,
         daysLeft: yearlyTargetDaysLeft(thisYear, now)
       } : { year: thisYear, target: null, achieved: 0, percent: null, result: 'No target', daysLeft: yearlyTargetDaysLeft(thisYear, now) },
       years: rows
-    });
+    };
+  }
+}
+app.get('/api/targets/history', requireStaffAccess, async (req, res) => {
+  try {
+    res.json(await buildTargetHistory(getDb()));
   } catch (err) {
     console.error('❌ Target history error:', err);
     res.status(500).json({ error: 'Unable to load the target history right now. Please try again.' });
+  }
+});
+
+// Export (PDF) for Target Monitoring (2026-12-08): the year-by-year table on the CIRL letterhead, newest year first
+// like the page, with this year's standing as the summary line.
+app.get('/api/targets/history/pdf', requireStaffAccess, async (req, res) => {
+  try {
+    const h = await buildTargetHistory(getDb());
+    const c = h.current;
+    const rows = h.years.slice().reverse().map(r => ({
+      year: r.year === h.currentYear ? `${r.year} (this year)` : String(r.year),
+      target: r.target != null ? r.target : '—',
+      achieved: r.achieved,
+      percent: r.percent != null ? r.percent + '%' : '—',
+      result: r.result,
+      change: r.change == null ? '—' : (r.change === 0 ? 'Same' : (r.change > 0 ? `${r.change} more` : `${-r.change} fewer`))
+    }));
+    renderTablePdf(res, {
+      title: 'Target Monitoring',
+      filename: `Target Monitoring ${h.currentYear}`,
+      subtitle: `Yearly partnership targets vs. partnerships signed each year · Generated ${new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}`,
+      summaryLine: `${c.year}: ${c.achieved} achieved of ${c.target != null ? c.target : 'no'} target${c.percent != null ? ' (' + c.percent + '%)' : ''} · ${c.result} · ${c.daysLeft} days left this year`,
+      columns: [
+        { key: 'year', label: 'Year', width: 18 },
+        { key: 'target', label: 'Target', width: 12, align: 'center' },
+        { key: 'achieved', label: 'Achieved', width: 12, align: 'center' },
+        { key: 'percent', label: '% of Target', width: 14, align: 'center' },
+        { key: 'result', label: 'Result', width: 18, align: 'center' },
+        { key: 'change', label: 'Vs. Previous Year', width: 18, align: 'center' }
+      ],
+      rows
+    });
+  } catch (err) {
+    console.error('❌ Target history PDF error:', err);
+    if (!res.headersSent) res.status(500).json({ error: 'Unable to generate the PDF right now. Please try again.' });
   }
 });
 
@@ -12310,7 +12354,7 @@ app.post('/api/targets', requireStaffAccess, async (req, res) => {
     // by noticing it on the Dashboard themselves). Excludes the actor.
     const targetLabel = value.type === 'monthly' ? `${value.month}/${value.year}` : String(value.year);
     const targetColleagues = await db.collection('users').find({
-      role: { $in: REQUEST_REVIEWER_ROLES }, email: { $ne: req.session.user.email }, status: { $ne: 'Inactive' }
+      role: { $in: ADMIN_NOTIFY_ROLES }, email: { $ne: req.session.user.email }, status: { $ne: 'Inactive' }
     }).toArray();
     if (targetColleagues.length) {
       await notifyReviewers(db, targetColleagues, {
@@ -13449,7 +13493,7 @@ app.post('/api/achievements', requireStaffAccess, (req, res) => {
       // other viewers are Admin/Staff colleagues (this section is staff-only), so this just lets them
       // know without having to notice it themselves on the Dashboard. Excludes the actor.
       const achColleagues = await db.collection('users').find({
-        role: { $in: REQUEST_REVIEWER_ROLES }, email: { $ne: req.session.user.email }, status: { $ne: 'Inactive' }
+        role: { $in: ADMIN_NOTIFY_ROLES }, email: { $ne: req.session.user.email }, status: { $ne: 'Inactive' }
       }).toArray();
       if (achColleagues.length) {
         await notifyReviewers(db, achColleagues, {

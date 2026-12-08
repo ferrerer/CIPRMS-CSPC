@@ -896,8 +896,9 @@ function matchesNature(p, nat) {
 
 function applyFilter() {
   var q   = (document.getElementById('reg-search')||{value:''}).value.toLowerCase();
-  var typ = document.getElementById('reg-type').value;
-  // Category and Region filters were removed from Monitoring (2026-11-27), Unit on 2026-11-30.
+  var typ = (document.getElementById('reg-type') || {}).value || '';
+  // Category and Region filters were removed from Monitoring (2026-11-27), Unit on 2026-11-30, Type on 2026-12-08
+  // (it is in Reports & Analytics).
   var st  = document.getElementById('reg-status').value;
   var nat = (document.getElementById('reg-nature') || {}).value || '';
   var yrs = document.getElementById('reg-yr-signed').value;
