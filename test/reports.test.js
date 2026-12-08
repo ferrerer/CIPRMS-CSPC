@@ -1390,16 +1390,28 @@ describe('Mid-Year and Yearly Output Report — current-calendar-year-only (no h
     expect(excelCount).toBe(previewCount);
   });
 
-  test('reports.ejs sends reportType (not a client-computed date range) for the Mid-Year/Yearly tile cards', () => {
+  // 2026-12: the Mid-Year/Yearly Output Report fixed tile cards (and their exportMidYearReport()/
+  // exportYearlyReport() onclick handlers) were removed in favor of the Custom Report Builder's Quick
+  // Template dropdown — "mid-year-output"/"yearly-output" prefill the same #cr-type values ('Mid-Year'/
+  // 'Yearly', already a pair of hidden legacy options this field has always had) that
+  // exportMidYearReport()/exportYearlyReport() used to send directly, so generateCustomReport() still
+  // submits reportType=Mid-Year/Yearly exactly as before — only how that value gets into the field changed.
+  test('reports.ejs still sends reportType (not a client-computed date range) for Mid-Year/Yearly, now via the Quick Template dropdown', () => {
     const fs = require('fs');
     const path = require('path');
     const html = fs.readFileSync(path.join(__dirname, '..', 'views', 'administrator', 'reports.ejs'), 'utf8');
-    expect(html).toMatch(/onclick="exportMidYearReport\('pdf'\)"/);
-    expect(html).toMatch(/onclick="exportMidYearReport\('excel'\)"/);
-    expect(html).toMatch(/onclick="exportYearlyReport\('pdf'\)"/);
-    expect(html).toMatch(/onclick="exportYearlyReport\('excel'\)"/);
-    expect(html).toMatch(/reportType:\s*'Mid-Year'/);
-    expect(html).toMatch(/reportType:\s*'Yearly'/);
+    expect(html).not.toMatch(/onclick="exportMidYearReport/);
+    expect(html).not.toMatch(/onclick="exportYearlyReport/);
+    expect(html).toMatch(/id="cr-quick-template"/);
+    expect(html).toMatch(/value="mid-year-output"/);
+    expect(html).toMatch(/value="yearly-output"/);
+    expect(html).toMatch(/'mid-year-output':\s*\{\s*type:\s*'Mid-Year'/);
+    expect(html).toMatch(/'yearly-output':\s*\{\s*type:\s*'Yearly'/);
+    expect(html).toMatch(/function applyQuickTemplate/);
+    // These two hidden legacy #cr-type options are what both the old cards and the new Quick Template
+    // entries rely on to reach the exact same server-side reportType.
+    expect(html).toMatch(/<option value="Mid-Year"[^>]*>Mid-Year<\/option>/);
+    expect(html).toMatch(/<option value="Yearly"[^>]*>Yearly<\/option>/);
     // The old client-side date-range computation (the actual source of the
     // leakage bug) must be gone, not merely unused.
     expect(html).not.toMatch(/function currentYearDateRange/);

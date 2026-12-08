@@ -207,199 +207,10 @@
                             <!-- â”€â”€ REPORTS TAB â”€â”€ -->
                             <div id="content-rep">
 
-                                <!-- Report Cards — all the same height (2026-11-20): every card fills its row's
-                                     full height and the PDF/Excel buttons (mt-auto) sit on the same bottom line. -->
-                                <style>
-                                    #content-rep .report-cards > [class*="col-"] { display: flex; margin-bottom: 1.5rem; }
-                                    #content-rep .report-cards > [class*="col-"] > .card { flex: 1 1 auto; width: 100%; margin-bottom: 0; }
-                                </style>
-                                <div class="row report-cards">
-
-                                    <div class="col-xl-3 col-md-6">
-                                        <div class="card card-animate h-150">
-                                            <div class="card-body d-flex flex-column">
-                                                <div class="d-flex mb-3">
-                                                    <div class="avatar-sm flex-shrink-0">
-                                                        <span class="avatar-title bg-primary-subtle rounded fs-2"><i
-                                                                data-feather="file-text"
-                                                                class="text-primary"></i></span>
-                                                    </div>
-                                                </div>
-                                                <h6 class="fs-15 fw-semibold">Partnership Summary Report</h6>
-                                                <p class="text-muted fs-13 mb-3">Complete overview of all active and
-                                                    inactive partnerships, categorized by type, region, and college
-                                                    unit.</p>
-                                                <div class="d-flex gap-2 mt-auto">
-                                                    <button class="btn btn-sm btn-danger" onclick="exportReport('pdf', {title:'Partnership Summary Report'})"><i
-                                                            class="ri-file-pdf-line me-1"></i>PDF</button>
-                                                    <button class="btn btn-sm btn-success" onclick="exportReport('excel', {title:'Partnership Summary Report'})"><i
-                                                            class="ri-table-line me-1"></i>Excel</button>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    <div class="col-xl-3 col-md-6">
-                                        <div class="card card-animate h-150">
-                                            <div class="card-body d-flex flex-column">
-                                                <div class="d-flex mb-3">
-                                                    <div class="avatar-sm flex-shrink-0">
-                                                        <span class="avatar-title bg-warning-subtle rounded fs-2"><i
-                                                                data-feather="clock" class="text-warning"></i></span>
-                                                    </div>
-                                                </div>
-                                                <h6 class="fs-15 fw-semibold">Expiring Agreements Report</h6>
-                                                <p class="text-muted fs-13 mb-3">List of agreements expiring within a
-                                                    selected timeframe with renewal status and responsible units.</p>
-                                                <div class="d-flex gap-2 mt-auto">
-                                                    <button class="btn btn-sm btn-danger" onclick="exportReport('pdf', {status:'Expiring Soon', title:'Expiring Agreements Report'})"><i
-                                                            class="ri-file-pdf-line me-1"></i>PDF</button>
-                                                    <button class="btn btn-sm btn-success" onclick="exportReport('excel', {status:'Expiring Soon', title:'Expiring Agreements Report'})"><i
-                                                            class="ri-table-line me-1"></i>Excel</button>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    <div class="col-xl-3 col-md-6">
-                                        <div class="card card-animate h-150">
-                                            <div class="card-body d-flex flex-column">
-                                                <div class="d-flex mb-3">
-                                                    <div class="avatar-sm flex-shrink-0">
-                                                        <span class="avatar-title bg-success-subtle rounded fs-2"><i
-                                                                data-feather="check-circle" class="text-success"></i></span>
-                                                    </div>
-                                                </div>
-                                                <h6 class="fs-15 fw-semibold">Active Partnerships List</h6>
-                                                <p class="text-muted fs-13 mb-3">Full list of currently active MOA/MOU
-                                                    agreements including responsible unit, coordinator, and expiry date.
-                                                </p>
-                                        
-                                                <div class="d-flex gap-2 mt-auto">
-                                                    <button class="btn btn-sm btn-danger" onclick="exportReport('pdf', {status:'Active', title:'Active Partnerships List'})"><i
-                                                            class="ri-file-pdf-line me-1"></i>PDF</button>
-                                                    <button class="btn btn-sm btn-success" onclick="exportReport('excel', {status:'Active', title:'Active Partnerships List'})"><i
-                                                            class="ri-table-line me-1"></i>Excel</button>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    <div class="col-xl-3 col-md-6">
-                                        <div class="card card-animate h-150">
-                                            <div class="card-body d-flex flex-column">
-                                                <div class="d-flex mb-3">
-                                                    <div class="avatar-sm flex-shrink-0">
-                                                        <span class="avatar-title bg-danger-subtle rounded fs-2"><i
-                                                                data-feather="x-circle" class="text-danger"></i></span>
-                                                    </div>
-                                                </div>
-                                                <h6 class="fs-15 fw-semibold">Expired Partnerships List</h6>
-                                                <p class="text-muted fs-13 mb-3">All expired agreements with last known
-                                                    details and recommended renewal actions.</p>
-                                         
-                                                <div class="d-flex gap-2 mt-auto">
-                                                    <button class="btn btn-sm btn-danger" onclick="exportReport('pdf', {status:'Expired', title:'Expired Partnerships List'})"><i
-                                                            class="ri-file-pdf-line me-1"></i>PDF</button>
-                                                    <button class="btn btn-sm btn-success" onclick="exportReport('excel', {status:'Expired', title:'Expired Partnerships List'})"><i
-                                                            class="ri-table-line me-1"></i>Excel</button>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    <div class="col-xl-3 col-md-6">
-                                        <div class="card card-animate h-150">
-                                            <div class="card-body d-flex flex-column">
-                                                <div class="d-flex mb-3">
-                                                    <div class="avatar-sm flex-shrink-0">
-                                                        <span class="avatar-title bg-warning-subtle rounded fs-2"><i
-                                                                data-feather="alert-triangle"
-                                                                class="text-warning"></i></span>
-                                                    </div>
-                                                </div>
-                                                <h6 class="fs-15 fw-semibold">Expiring Soon List</h6>
-                                                <p class="text-muted fs-13 mb-3">Partnerships expiring within 90 days,
-                                                    prioritized for renewal. Ideal for CHED reporting and audit prep.
-                                                </p>
-        
-                                                <div class="d-flex gap-2 mt-auto">
-                                                    <button class="btn btn-sm btn-danger" onclick="exportReport('pdf', {status:'Expiring Soon', title:'Expiring Soon List'})"><i
-                                                            class="ri-file-pdf-line me-1"></i>PDF</button>
-                                                    <button class="btn btn-sm btn-success" onclick="exportReport('excel', {status:'Expiring Soon', title:'Expiring Soon List'})"><i
-                                                            class="ri-table-line me-1"></i>Excel</button>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    <div class="col-xl-3 col-md-6">
-                                        <div class="card card-animate h-150">
-                                            <div class="card-body d-flex flex-column">
-                                                <div class="d-flex mb-3">
-                                                    <div class="avatar-sm flex-shrink-0">
-                                                        <span class="avatar-title bg-info-subtle rounded fs-2"><i
-                                                                data-feather="calendar" class="text-info"></i></span>
-                                                    </div>
-                                                </div>
-                                                <h6 class="fs-15 fw-semibold">Mid-Year Output Report</h6>
-                                                <p class="text-muted fs-13 mb-3">Summary of first-half partnership activities, including new, renewed, and expired agreements.</p>
-                                                <div class="d-flex gap-2 mt-auto">
-                                                    <button class="btn btn-sm btn-danger" onclick="exportMidYearReport('pdf')"><i
-                                                            class="ri-file-pdf-line me-1"></i>PDF</button>
-                                                    <button class="btn btn-sm btn-success" onclick="exportMidYearReport('excel')"><i
-                                                            class="ri-table-line me-1"></i>Excel</button>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    <div class="col-xl-3 col-md-6">
-                                        <div class="card card-animate h-150">
-                                            <div class="card-body d-flex flex-column">
-                                                <div class="d-flex mb-3">
-                                                    <div class="avatar-sm flex-shrink-0">
-                                                        <span class="avatar-title bg-primary-subtle rounded fs-2"><i
-                                                                data-feather="bar-chart-2" class="text-primary"></i></span>
-                                                    </div>
-                                                </div>
-                                                <h6 class="fs-15 fw-semibold">Yearly Output Report</h6>
-                                                <p class="text-muted fs-13 mb-3">Annual summary of partnership records for the academic/calendar year, suitable for CHED submission.</p>
-                                                <div class="d-flex gap-2 mt-auto">
-                                                    <button class="btn btn-sm btn-danger" onclick="exportYearlyReport('pdf')"><i
-                                                            class="ri-file-pdf-line me-1"></i>PDF</button>
-                                                    <button class="btn btn-sm btn-success" onclick="exportYearlyReport('excel')"><i
-                                                            class="ri-table-line me-1"></i>Excel</button>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    <div class="col-xl-3 col-md-6">
-                                        <div class="card card-animate h-150">
-                                            <div class="card-body d-flex flex-column">
-                                                <div class="d-flex mb-3">
-                                                    <div class="avatar-sm flex-shrink-0">
-                                                        <span class="avatar-title bg-success-subtle rounded fs-2"><i
-                                                                data-feather="globe" class="text-success"></i></span>
-                                                    </div>
-                                                </div>
-                                                <h6 class="fs-15 fw-semibold">Partnership by Country</h6>
-                                                <p class="text-muted fs-13 mb-3">Percentage distribution of every
-                                                    partnership on record, grouped by country.</p>
-                                                <div class="d-flex gap-2 mt-auto">
-                                                    <button class="btn btn-sm btn-danger" onclick="exportReport('pdf', {title:'Partnership by Country Report', groupBy:'country'})"><i
-                                                            class="ri-file-pdf-line me-1"></i>PDF</button>
-                                                    <button class="btn btn-sm btn-success" onclick="exportReport('excel', {title:'Partnership by Country Report', groupBy:'country'})"><i
-                                                            class="ri-table-line me-1"></i>Excel</button>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                </div><!-- end report cards row -->
-
-                                <!-- Custom Report Builder -->
+                                <!-- Custom Report Builder — now the Reports tab's main content (2026-12: the 8
+                                     fixed one-click report cards that used to sit above this were removed; every
+                                     one of them is reproducible here via the Quick Template dropdown just below,
+                                     which prefills the same filters those cards used to send). -->
                                 <div class="row">
                                     <div class="col-12">
                                         <div class="card">
@@ -410,6 +221,24 @@
                                                 <span class="badge bg-primary-subtle text-primary fs-12"><i class="ri-shield-line me-1"></i>Advanced Analytics</span>
                                             </div>
                                             <div class="card-body pt-0">
+                                                <!-- Quick Template (2026-12) — prefills Report Type/Status/Category/Date Range/Group By to reproduce
+                                                     one of the removed one-click reports; the fields stay fully editable afterward. See
+                                                     QUICK_REPORT_TEMPLATES/applyQuickTemplate() below. -->
+                                                <div class="mb-3 pt-3">
+                                                    <label class="form-label fw-semibold" for="cr-quick-template">Quick Template</label>
+                                                    <select class="form-select" id="cr-quick-template" style="max-width: 28rem;" onchange="applyQuickTemplate(this.value)">
+                                                        <option value="">Choose a template to prefill the fields below…</option>
+                                                        <option value="partnership-summary">Partnership Summary Report</option>
+                                                        <option value="expiring-agreements">Expiring Agreements Report</option>
+                                                        <option value="active-partnerships">Active Partnerships List</option>
+                                                        <option value="expired-partnerships">Expired Partnerships List</option>
+                                                        <option value="expiring-soon-list">Expiring Soon List</option>
+                                                        <option value="mid-year-output">Mid-Year Output Report</option>
+                                                        <option value="yearly-output">Yearly Output Report</option>
+                                                        <option value="partnership-by-country">Partnership by Country</option>
+                                                    </select>
+                                                    <div class="form-text">Fills in Report Type, Status, Category, Date Range and Group By below to reproduce one of the former quick reports — adjust any field afterward, then Preview or Generate as usual.</div>
+                                                </div>
                                                 <!-- Compact layout (2026-11-30): Report Title / Report Type share the first row with Category and Status;
                                                      Agreement Type, Country, College / Unit and Group By fill the second row — four equal boxes per row. -->
                                                 <h6 class="text-uppercase fs-11 fw-semibold text-muted mb-2 mt-1">Report Configuration &amp; Filters</h6>
@@ -1723,25 +1552,32 @@
             document.body.style.overflow = '';
         });
 
-        function exportReport(format, params) {
-            var q = new URLSearchParams(params).toString();
-            window.open('/api/reports/partnerships/' + format + '?' + q, '_blank');
-        }
-
-        // Mid-Year/Yearly Output Report tile cards — no dateFrom/dateTo is
-        // sent at all; the server derives the current-calendar-year window
-        // itself from reportType alone (computeCustomReportData in cirl.js),
-        // so a manipulated query string can never smuggle in a different
-        // year. Computing the range from the browser's clock here used to
-        // look correct but fed straight into the generic Date From/To
-        // filter, which is an OVERLAP filter (any still-active partnership
-        // signed years ago silently "overlaps" every year it stays active) —
-        // that was the actual historical-year-leakage bug; fixed server-side.
-        function exportMidYearReport(format) {
-            exportReport(format, { title: 'Mid-Year Output Report', reportType: 'Mid-Year' });
-        }
-        function exportYearlyReport(format) {
-            exportReport(format, { title: 'Yearly Output Report', reportType: 'Yearly' });
+        // Quick Template (2026-12) — each entry reproduces exactly the filters one of the removed one-click
+        // report cards used to send (verified against their old onclick params): reportType carries its
+        // implied status via REPORT_TYPE_IMPLIED_STATUS above, so only type/title/groupBy need setting here.
+        // 'Mid-Year'/'Yearly' are the same hidden legacy #cr-type values those two cards already used —
+        // the server derives their date window itself (see computeCustomReportData in cirl.js), matching
+        // the old cards' behavior exactly.
+        var QUICK_REPORT_TEMPLATES = {
+            'partnership-summary':    { type: 'Summary',              title: 'Partnership Summary Report' },
+            'expiring-agreements':    { type: 'Expiring Soon',        title: 'Expiring Agreements Report' },
+            'active-partnerships':    { type: 'Active Partnerships',  title: 'Active Partnerships List' },
+            'expired-partnerships':   { type: 'Expired Partnerships', title: 'Expired Partnerships List' },
+            'expiring-soon-list':     { type: 'Expiring Soon',        title: 'Expiring Soon List' },
+            'mid-year-output':        { type: 'Mid-Year',             title: 'Mid-Year Output Report' },
+            'yearly-output':          { type: 'Yearly',               title: 'Yearly Output Report' },
+            'partnership-by-country': { type: 'Summary',              title: 'Partnership by Country Report', groupBy: 'country' }
+        };
+        function applyQuickTemplate(key) {
+            if (!key) return;
+            var tpl = QUICK_REPORT_TEMPLATES[key];
+            if (!tpl) return;
+            resetCustomReportFilters();
+            document.getElementById('cr-type').value = tpl.type;
+            document.getElementById('cr-title').value = tpl.title;
+            if (tpl.groupBy) document.getElementById('cr-groupby').value = tpl.groupBy;
+            onReportTypeChange();
+            previewCustomReport();
         }
 
         function generateCustomReport(format) {
