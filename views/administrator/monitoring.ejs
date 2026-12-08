@@ -1635,6 +1635,23 @@
                 .then(function (list) { if (Array.isArray(list) && list.length) { AC.bodies = list; acRenderBodyList(list); } })
                 .catch(function () { /* keep the built-in list already on the page */ });
         }
+        // Stacked modals (2026-12-08): Bootstrap 5 gives every modal the same z-index, so a second modal opened
+        // over a form (Add Awarding Body, Add Responsible Unit) left the form undimmed and looked doubled. Lift
+        // each newly opened modal and its backdrop above the ones already open.
+        document.addEventListener('show.bs.modal', function (e) {
+            var open = document.querySelectorAll('.modal.show').length;
+            if (!open) return;
+            var z = 1055 + 20 * open;
+            e.target.style.zIndex = z;
+            setTimeout(function () {
+                var drops = document.querySelectorAll('.modal-backdrop');
+                if (drops.length) drops[drops.length - 1].style.zIndex = z - 5;
+            }, 0);
+        });
+        document.addEventListener('hidden.bs.modal', function (e) {
+            e.target.style.zIndex = '';
+            if (document.querySelectorAll('.modal.show').length) document.body.classList.add('modal-open');
+        });
         function acOpenAddBody() {
             var name = document.getElementById('ac-newbody-name'), type = document.getElementById('ac-newbody-type');
             name.value = '';
