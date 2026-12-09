@@ -994,7 +994,7 @@
             var resCls = (TM_RESULT_CLS[c.result] || '').split(' ').filter(function (x) { return x.indexOf('text-') === 0; })[0] || '';
             document.getElementById('tm-tiles').innerHTML =
                 tile('ri-flag-2-line', 'bg-primary-subtle text-primary', c.target != null ? c.target : '—', 'Target', 'text-primary') +
-                tile('ri-handshake-line', 'bg-success-subtle text-success', c.achieved, 'Achieved', 'text-success') +
+                tile('ri-checkbox-circle-fill', 'bg-success-subtle text-success', c.achieved, 'Achieved', 'text-success') +
                 tile('ri-percent-line', 'bg-info-subtle text-info', c.percent != null ? c.percent + '%' : '—', 'Of target reached', 'text-info') +
                 tile('ri-pulse-line', 'bg-warning-subtle text-warning', '<span class="fs-15">' + tmEsc(c.result) + '</span>', 'Status', resCls) +
                 tile('ri-calendar-event-line', 'bg-secondary-subtle text-secondary', c.daysLeft, 'Days left this year');
