@@ -55,6 +55,72 @@ const helmet = require('helmet');
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+let appStartupReady = require.main !== module;
+
+const BOOTSTRAP_ADMINS = [
+  { name: 'Raven Ferrer', email: 'ravenferrer0328@gmail.com' },
+  { name: 'Joshua Baliber', email: 'josbaliber@my.cspc.edu.ph' },
+  { name: 'Lui Brinas', email: 'lubrinas@my.cspc.edu.ph' },
+  { name: 'Begie Golpe', email: 'begolpe@my.cspc.edu.ph' },
+  { name: 'Zyra Malto', email: 'zymalto@my.cspc.edu.ph' }
+];
+
+async function ensureBootstrapAdmins() {
+  const usersCollection = getDb().collection('users');
+  const existingUserCount = await usersCollection.countDocuments();
+
+  // Seeder para lang sa fresh database. Huwag baguhin ang roles o
+  // magdagdag ng bootstrap users sa database na ginagamit na.
+  if (existingUserCount > 0) {
+    console.log(
+      `✓ Users collection already has ${existingUserCount} account(s); skipping bootstrap seeding.`
+    );
+    return;
+  }
+
+  if (BOOTSTRAP_ADMINS.length !== 5) {
+    throw new Error('BOOTSTRAP_ADMINS must contain exactly five users.');
+  }
+
+  const users = BOOTSTRAP_ADMINS.map(person => ({
+    name: String(person.name || '').trim(),
+    email: String(person.email || '').trim().toLowerCase()
+  }));
+
+  if (users.some(person =>
+    !person.name ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(person.email)
+  )) {
+    throw new Error('Check the five bootstrap names and email addresses.');
+  }
+
+  if (new Set(users.map(person => person.email)).size !== 5) {
+    throw new Error('Bootstrap email addresses must be unique.');
+  }
+
+  for (const person of users) {
+    await insertWithNextId(usersCollection, id => ({
+      id,
+      name: person.name,
+      email: person.email,
+      role: 'Administrator',
+      status: 'Active',
+      unit: '',
+      institution: '',
+      position: '',
+      contactNumber: '',
+      createdAt: new Date().toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric'
+      })
+    }));
+
+    console.log(`✓ Created bootstrap Administrator: ${person.email}`);
+  }
+}
+
+
 // ── DB READINESS GATE ────────────────────────────────────────────────────────
 // Two constraints that pull in opposite directions: (1) the port must open immediately on process start —
 // Render (and similar platforms) scan for an open port within a short window after boot and CANCEL THE
@@ -69,7 +135,7 @@ const PORT = process.env.PORT || 3000;
 // `app` directly, never through the require.main===module startup block below — a flag only that block set
 // would stay false for every single test) the moment any test file's own connectDB() call resolves.
 app.use((req, res, next) => {
-  if (isDbConnected()) return next();
+  if (isDbConnected() && appStartupReady) return next();
   res.set('Retry-After', '2').status(503).send('CIPRMS is starting up. Please retry in a few seconds.');
 });
 
@@ -14327,6 +14393,8 @@ if (require.main === module) {
   (async () => {
     try {
       await connectDB();
+      await ensureBootstrapAdmins();
+      appStartupReady = true;
     } catch (err) {
       // 2026-09-08 Phase 5 production-readiness fix: exiting (rather than logging and continuing) lets the
       // host's process supervisor (Render, systemd, Docker, etc.) restart the service and retry the
